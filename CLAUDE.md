@@ -1,9 +1,9 @@
 # Vantage Analytics: context for Claude Code
 
 Read this whole file before doing anything. It covers the project's history,
-its rules, its current state, and what to do next. Last updated 27 Nov 2026,
-after GW12 was locked (deadline Fri 27 Nov 18:30 UTC), 2026-27 season.
-**GW13 is midweek: deadline Tue 1 Dec 18:30 UTC (23:30 Pakistan time).**
+its rules, its current state, and what to do next. Last updated 1 Dec 2026,
+after GW13 was locked (deadline Tue 1 Dec 18:30 UTC), 2026-27 season.
+Read the GW14 deadline from `gameweeks.csv` after the next fetch.
 
 Repo: https://github.com/MunimAkbar/vantage-analytics-fpl (public)
 The owner works on Windows, in PowerShell, with a Python venv, at
@@ -142,7 +142,8 @@ The routine, the day before a deadline:
 | 7-9 | Nothing locked. The account played the synced squad. GW9 scored about 50. |
 | 10 | Not locked: the LOCK prompt was never confirmed. The owner made the 3 suggested transfers (Van Hecke, Tavernier, Gibbs-White in for Mitchell, Lewis-Potter, Gross) and played the suggested captain (Barry, 32 points). The real account scored 70. Treat it as AI-advised, not a locked AI decision. |
 | 11 | V1 locked 20 Nov 18:29 UTC, about 16.5h before the deadline. Transfer: Thiago (suspended until 5 Dec) out, Evanilson in, 1 FT, no hit. Captain Barry, VC Evanilson, 3-4-3. Predicted 59.82 (XI + captain). The lock matches the real account squad. Budget 100.4, bank 3.6 after the transfer. **Actual 39** (review: Tavernier 8 best; Barry (C), Haaland, Gibbs-White, Rushworth 2 each). Human team scored 44. |
-| 12 | V1 locked 27 Nov 18:05 UTC, only 25 min before the deadline (the routine was started late). Transfer: Mbeumo out, Barcola (Liverpool, 8.1) in, 1 FT, no hit. Captain Tavernier, VC Evanilson, 3-4-3. Predicted 62.56. Davis on the bench with a calf knock (75%). The lock matches the real account squad. Budget 100.4. |
+| 12 | V1 locked 27 Nov 18:05 UTC, only 25 min before the deadline (the routine was started late). Transfer: Mbeumo out, Barcola (Liverpool, 8.1) in, 1 FT, no hit. Captain Tavernier, VC Evanilson, 3-4-3. Predicted 62.56. Davis on the bench with a calf knock (75%). The lock matches the real account squad. Budget 100.4. **Actual 70** (Gibbs-White 13, Tavernier (C) 10, Haaland 9; Barcola 2). Human team scored 43. |
+| 13 | Midweek round. V1 locked 1 Dec 18:18 UTC, only 12 min before the deadline (the routine was started late again). Transfers as the AI suggested: Bogle (suspended until 5 Dec) out, Pau (Aston Villa, 4.4) in; E.Le Fée (knee, back 13 Dec) out, Groß (Brighton, 6.4) in; one -4 hit. The owner followed both, although the hit was marginal: V1 ignores autosubs, so Pau's real gain over a bench defender was about 1.6 xPts. Captain Tavernier, VC Gibbs-White, 3-4-3. Predicted 60.45 before the hit. The lock matches the real account squad. |
 
 Files in `data/processed/decisions/` as of 27 Nov: `current_squad.csv`
 (synced 27 Nov, includes Barcola); `gw11_review_v1`, `gw11_summary_v1`;
@@ -160,8 +161,17 @@ the final run (after the GW10 player history was fetched); its xPts match the
 lock. Added 27 Nov: `gw11_review_v1.csv`, `gw11_summary_v1.csv`,
 `gw12_ai_transfer_suggestion.csv`, `gw12_decision_v1.csv`.
 
-Human team points are only noted in the record table so far (GW11: 44). A
-committed `data/records/human_vs_ai.csv` is planned but not started.
+Added 1 Dec: `gw12_review_v1.csv`, `gw12_summary_v1.csv`,
+`gw13_ai_transfer_suggestion.csv`, `gw13_decision_v1.csv`, and
+**`human_vs_ai.csv`**. The head-to-head starts at GW11, the first clean lock.
+Columns: `gameweek, ai_points, ai_hits, human_points, margin_ai_minus_human,
+clean_ai_lock, notes`. After each gameweek, fill in the row with the owner's
+numbers from the app. `ai_points` is the app total, which already includes
+hits. Running total after GW12: AI 109, human 87.
+
+Repo note: on 30 Nov the owner deleted and re-created the GitHub repo (same
+name) to clear a cached "Claude" contributor entry. The history (about 50
+commits) was pushed back unchanged.
 
 The local venv was rebuilt on 20 Nov on Python 3.13 (the old Anaconda base was
 removed), with the same package versions as before: pandas 3.0.5, numpy
@@ -196,11 +206,15 @@ these changes. Code given in chat has sometimes not been saved to disk.
 
 ## 8. What to do next
 
-**First, the weekly routine.** GW12 is locked. After GW12 finishes, run
-`gameweek_review --gameweek 12`, then run the routine in section 5 for GW13.
-GW13 is midweek (deadline Tue 1 Dec 18:30 UTC), so there are only about 4 days
-between deadlines. Start the routine early on the deadline day, and lock at
-least an hour before. Nothing below should get in its way.
+**First, the weekly routine.** GW13 is locked. After GW13 finishes, run
+`gameweek_review --gameweek 13`, add GW13 to `human_vs_ai.csv` and the README,
+then run the routine in section 5 for GW14. GW12 and GW13 were both locked
+less than 30 minutes before the deadline: start the routine in the morning of
+deadline day. Nothing below should get in its way.
+
+**Content** (weekly shorts): a squad reveal before each deadline, using the
+`lock_squad` output, and an "AI vs Me" result after each gameweek, using the
+review and `human_vs_ai.csv`. Keep the owner's screenshots out of the repo.
 
 **Then the public app**, in this order:
 
