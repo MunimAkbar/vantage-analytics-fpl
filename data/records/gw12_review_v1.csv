@@ -1,0 +1,16 @@
+gameweek,model_version,decision_timestamp_utc,player_id,web_name,team_name,position,now_cost,predicted_xPts,squad_role,is_captain,is_vice_captain,minutes,total_points,goals_scored,assists,clean_sheets,bonus,yellow_cards,red_cards,actual_points_scored,fixture_finished,prediction_error,points_toward_team_total
+12,v1,2026-11-27T18:05:35.645980+00:00,112,Van Hecke,Spurs,DEF,5.2,5.02,starting,False,False,90,7,0,0,1,1,0,0,7,True,1.9800000000000004,7
+12,v1,2026-11-27T18:05:35.645980+00:00,115,De Cuyper,Brighton,DEF,5.6,5.02,starting,False,False,90,2,0,0,0,0,0,0,2,True,-3.0199999999999996,2
+12,v1,2026-11-27T18:05:35.645980+00:00,330,Bogle,Leeds,DEF,4.8,4.37,starting,False,False,90,5,0,0,1,0,1,0,5,True,0.6299999999999999,5
+12,v1,2026-11-27T18:05:35.645980+00:00,305,Davis,Ipswich Town,DEF,4.0,3.36,bench,False,False,90,9,1,0,0,0,0,0,9,True,5.640000000000001,0
+12,v1,2026-11-27T18:05:35.645980+00:00,533,Mukiele,Sunderland,DEF,5.3,3.15,bench,False,False,90,1,0,0,0,0,0,0,1,True,-2.15,0
+12,v1,2026-11-27T18:05:35.645980+00:00,79,Evanilson,Bournemouth,FWD,6.6,6.28,starting,False,True,84,7,0,1,0,2,0,0,7,True,0.7199999999999998,7
+12,v1,2026-11-27T18:05:35.645980+00:00,411,Haaland,Man City,FWD,15.7,5.72,starting,False,False,90,9,1,0,0,3,0,0,9,True,3.2800000000000002,9
+12,v1,2026-11-27T18:05:35.645980+00:00,249,Barry,Everton,FWD,5.7,5.13,starting,False,False,90,2,0,0,0,0,0,0,2,True,-3.13,2
+12,v1,2026-11-27T18:05:35.645980+00:00,109,Verbruggen,Brighton,GK,4.7,3.29,starting,False,False,90,2,0,0,0,0,0,0,2,True,-1.29,2
+12,v1,2026-11-27T18:05:35.645980+00:00,110,Rushworth,Coventry City,GK,4.5,3.2,bench,False,False,90,2,0,0,0,0,0,0,2,True,-1.2000000000000002,0
+12,v1,2026-11-27T18:05:35.645980+00:00,68,Tavernier,Bournemouth,MID,6.8,6.49,starting,True,False,90,10,1,0,0,3,0,0,10,True,3.51,20
+12,v1,2026-11-27T18:05:35.645980+00:00,627,Barcola,Liverpool,MID,8.1,5.21,starting,False,False,73,2,0,0,0,0,0,0,2,True,-3.21,2
+12,v1,2026-11-27T18:05:35.645980+00:00,480,Gibbs-White,Nott'm Forest,MID,7.8,4.78,starting,False,False,90,13,2,0,0,1,0,0,13,True,8.219999999999999,13
+12,v1,2026-11-27T18:05:35.645980+00:00,542,E.Le Fée,Sunderland,MID,5.7,4.76,starting,False,False,68,1,0,0,0,0,1,0,1,True,-3.76,1
+12,v1,2026-11-27T18:05:35.645980+00:00,40,Rogers,Chelsea,MID,8.3,4.16,bench,False,False,90,2,0,0,0,0,0,0,2,True,-2.16,0
