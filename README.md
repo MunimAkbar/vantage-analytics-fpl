@@ -4,7 +4,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (27 Nov 2026):** **GW12 locked** before the deadline (V1). GW11 reviewed: AI 39, human 44. Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (1 Dec 2026):** **GW13 locked** before the deadline (V1). **AI vs human since the first clean lock (GW11): AI 109, human 87.** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
@@ -88,7 +88,7 @@ The system operates as an end-to-end modular pipeline. Each module in [`src/`](s
 
 ---
 
-## 📈 Live Season Record (up to GW12)
+## 📈 Live Season Record (up to GW13)
 
 A locked decision is written to disk *before* the gameweek deadline and is never edited afterwards. Weeks without a lock are listed too, with the reason. Predicted points are the starting XI plus the captain's double.
 
@@ -102,7 +102,18 @@ A locked decision is written to disk *before* the gameweek deadline and is never
 | **GW7–9** | — | Not locked | — | ~50 (GW9) | The account played the synced squad without new locks. |
 | **GW10** | V1 (advised) | Not locked | — | 70 | The lock was never confirmed. The 3 suggested transfers and the suggested captain (Barry) were played. AI-advised, not a locked AI decision. |
 | **GW11** | V1 | ✅ Locked & reviewed | 59.82 | 39 | Suspended Thiago → Evanilson (1 free transfer, no hit). Captain Barry scored 2; Haaland, Gibbs-White and Rushworth also scored 2 each. Best: Tavernier 8. A low-scoring week overall: the human team scored 44. |
-| **GW12** | V1 | 🔒 Locked | 62.56 | *pending* | Mbeumo → Barcola (1 free transfer, no hit). Captain Tavernier, VC Evanilson. |
+| **GW12** | V1 | ✅ Locked & reviewed | 62.56 | 70 | Mbeumo → Barcola (1 free transfer, no hit). Captain Tavernier scored 10, Gibbs-White 13, Haaland 9. Barcola scored 2. The human team scored 43. |
+| **GW13** | V1 | 🔒 Locked | 60.45 (before −4) | *pending* | Midweek round. Bogle (suspended) → Pau and E.Le Fée (injured) → Groß, one −4 hit. Captain Tavernier, VC Gibbs-White. |
+
+### 🆚 AI vs Human
+
+Counted from GW11, the first week where the AI's lock and the real account matched. Weekly scores are in [`data/records/human_vs_ai.csv`](data/records/human_vs_ai.csv).
+
+| GW | AI | Human | Margin |
+| :--- | :---: | :---: | :---: |
+| 11 | 39 | 44 | Human +5 |
+| 12 | 70 | 43 | AI +27 |
+| **Total** | **109** | **87** | **AI +22** |
 
 Records the experiment needs to keep are copied to [`data/records/`](data/records).
 
