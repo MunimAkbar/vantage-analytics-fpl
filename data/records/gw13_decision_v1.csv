@@ -1,0 +1,16 @@
+gameweek,model_version,decision_timestamp_utc,player_id,web_name,team_name,position,now_cost,predicted_xPts,squad_role,is_captain,is_vice_captain
+13,v1,2026-12-01T18:18:05.175762+00:00,115,De Cuyper,Brighton,DEF,5.6,5.31,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,112,Van Hecke,Spurs,DEF,5.3,5.1,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,34,Pau,Aston Villa,DEF,4.4,4.85,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,305,Davis,Ipswich Town,DEF,4.0,3.53,bench,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,533,Mukiele,Sunderland,DEF,5.3,3.13,bench,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,79,Evanilson,Bournemouth,FWD,6.7,5.11,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,411,Haaland,Man City,FWD,15.7,5.03,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,249,Barry,Everton,FWD,5.7,5.01,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,109,Verbruggen,Brighton,GK,4.8,3.29,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,110,Rushworth,Coventry City,GK,4.5,3.12,bench,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,68,Tavernier,Bournemouth,MID,6.9,5.63,starting,True,False
+13,v1,2026-12-01T18:18:05.175762+00:00,480,Gibbs-White,Nott'm Forest,MID,7.8,5.61,starting,False,True
+13,v1,2026-12-01T18:18:05.175762+00:00,124,Groß,Brighton,MID,6.4,5.4,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,627,Barcola,Liverpool,MID,8.1,4.48,starting,False,False
+13,v1,2026-12-01T18:18:05.175762+00:00,40,Rogers,Chelsea,MID,8.2,4.16,bench,False,False
