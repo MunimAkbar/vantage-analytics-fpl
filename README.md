@@ -4,7 +4,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (5 Dec 2026):** **GW14 locked** before the deadline (V1). **AI vs human since the first clean lock (GW11): AI 109, human 87.** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (5 Dec 2026):** **GW14 locked** before the deadline (V1); this week the account plays V3's pre-deadline pick. **AI vs human since the first clean lock (GW11): AI 109, human 87.** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
@@ -105,7 +105,7 @@ A locked decision is written to disk *before* the gameweek deadline and is never
 | **GW11** | V1 | ✅ Locked & reviewed | 59.82 | 39 | Suspended Thiago → Evanilson (1 free transfer, no hit). Captain Barry scored 2; Haaland, Gibbs-White and Rushworth also scored 2 each. Best: Tavernier 8. A low-scoring week overall: the human team scored 44. |
 | **GW12** | V1 | ✅ Locked & reviewed | 62.56 | 70 | Mbeumo → Barcola (1 free transfer, no hit). Captain Tavernier scored 10, Gibbs-White 13, Haaland 9. Barcola scored 2. The human team scored 43. |
 | **GW13** | V1 | 🔒 Locked | 60.45 (before −4) | *pending* | Midweek round. Bogle (suspended) → Pau and E.Le Fée (injured) → Groß, one −4 hit. Captain Tavernier, VC Gibbs-White. |
-| **GW14** | V1 | 🔒 Locked | 58.88 | *pending* | No transfer. Captain Groß, VC De Cuyper, Tavernier benched. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **V3 shadow pick:** Barcola → Barnes, captain Barnes, 64.75. |
+| **GW14** | V1 lock / **V3 played** | 🔒 Locked | 58.88 (V1) · 64.75 (V3) | *pending* | **V1 lock:** no transfer, captain Groß, VC De Cuyper. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **The account played V3's pre-deadline shadow pick instead:** Barcola → Barnes, captain Barnes, VC Groß. Not a clean V1 week; both picks are scored on the same results. |
 
 ### 🆚 AI vs Human
 
@@ -175,6 +175,7 @@ vantage-analytics/
 │       ├── suggest_transfers.py# Transfer suggestion for the next GW from the real squad
 │       ├── lock_squad.py       # Pre-deadline XI/captain lock, confirmed by typing LOCK
 │       ├── shadow_pick.py      # Pre-deadline record of V3's own pick, for comparison
+│       ├── shadow_review.py    # Scores the V3 shadow pick next to the V1 lock
 │       ├── backtest_v2.py      # Unconstrained full-season historical simulation
 │       ├── backtest_v2_transfers.py # Realistic transfer-constrained simulation
 │       ├── show_squad.py       # Terminal UI for viewing active squad/XI
@@ -247,6 +248,9 @@ python -m src.evaluation.gameweek_review --gameweek 10 --version v1
 
 # Review last week and preview next week's captain and transfers
 python -m src.evaluation.weekly_report --completed-gameweek 10 --version v1 --free-transfers 1
+
+# V3 shadow pick vs V1 lock, scored on the same results (add --v1-hits if V1 took a hit)
+python -m src.evaluation.shadow_review --gameweek 14
 
 # V1 vs V2 head-to-head
 python -m src.evaluation.compare_models --gameweek 4
