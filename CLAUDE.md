@@ -131,6 +131,13 @@ Two data gotchas already handled:
   before the deadline. It uses the same deadline check as `lock_squad`, and
   never overwrites. Each week it starts from the real squad, so it compares
   one week's decisions, not a separate season-long team.
+- `shadow_review.py --gameweek N [--v1-hits H]` (added 5 Dec) scores the
+  shadow pick and V1's lock on the same results, using `gameweek_review`'s
+  own scoring (XI + doubled captain, finished fixtures, minus hits; no
+  autosubs). It writes `gw{N}_shadow_review_v3.csv` and
+  `gw{N}_shadow_summary_v3.csv` to `data/processed/decisions/`. Tested on GW13
+  with a copy of the V1 lock as the shadow: both rows came out identical and
+  matched `gameweek_review` (actual 51, -4 hit, net 47).
 - `lock_squad.py` picks XI, captain and vice-captain from the synced squad and
   V1 predictions, prints the plan, and locks only after the user types `LOCK`.
   It refuses if the gameweek isn't `is_next`, if the deadline has passed, or if
@@ -175,7 +182,7 @@ The routine, the day before a deadline:
 | 11 | V1 locked 20 Nov 18:29 UTC, about 16.5h before the deadline. Transfer: Thiago (suspended until 5 Dec) out, Evanilson in, 1 FT, no hit. Captain Barry, VC Evanilson, 3-4-3. Predicted 59.82 (XI + captain). The lock matches the real account squad. Budget 100.4, bank 3.6 after the transfer. **Actual 39** (review: Tavernier 8 best; Barry (C), Haaland, Gibbs-White, Rushworth 2 each). Human team scored 44. |
 | 12 | V1 locked 27 Nov 18:05 UTC, only 25 min before the deadline (the routine was started late). Transfer: Mbeumo out, Barcola (Liverpool, 8.1) in, 1 FT, no hit. Captain Tavernier, VC Evanilson, 3-4-3. Predicted 62.56. Davis on the bench with a calf knock (75%). The lock matches the real account squad. Budget 100.4. **Actual 70** (Gibbs-White 13, Tavernier (C) 10, Haaland 9; Barcola 2). Human team scored 43. |
 | 13 | Midweek round. V1 locked 1 Dec 18:18 UTC, only 12 min before the deadline (the routine was started late again). Transfers as the AI suggested: Bogle (suspended until 5 Dec) out, Pau (Aston Villa, 4.4) in; E.Le Fée (knee, back 13 Dec) out, Groß (Brighton, 6.4) in; one -4 hit. The owner followed both, although the hit was marginal: V1 ignores autosubs, so Pau's real gain over a bench defender was about 1.6 xPts. Captain Tavernier, VC Gibbs-White, 3-4-3. Predicted 60.45 before the hit. The lock matches the real account squad. |
-| 14 | V1 locked 5 Dec 10:34 UTC, 26 min before the deadline. The AI suggested Tavernier → Barnes, but the lock was made from the pre-transfer squad and the owner didn't make the transfer, so the account matches the lock: no transfer. Captain Groß, VC De Cuyper, Tavernier on the bench. Predicted 58.88. The owner questioned selling Tavernier rather than Rogers; the suggestion was a 0.18 xPts near-tie, decided by V1 ignoring the opponent. This led to the close-call check, the hit check, V3 and `shadow_pick`. V3 shadow pick: Barcola → Barnes, captain Barnes, predicted 64.75. |
+| 14 | V1 locked 5 Dec 10:34 UTC, 26 min before the deadline. The AI suggested Tavernier → Barnes, but the lock was made from the pre-transfer squad and the owner didn't make the transfer, so the account matches the lock: no transfer. Captain Groß, VC De Cuyper, Tavernier on the bench. Predicted 58.88. The owner questioned selling Tavernier rather than Rogers; the suggestion was a 0.18 xPts near-tie, decided by V1 ignoring the opponent. This led to the close-call check, the hit check, V3 and `shadow_pick`. V3 shadow pick: Barcola → Barnes, captain Barnes, predicted 64.75. **Just before the deadline (15:5x Pakistan time) the owner switched the account to the V3 shadow pick:** Barcola → Barnes, captain Barnes, VC Groß. `account_squad.txt` was updated and re-synced at 10:59 UTC. So GW14 is **not a clean V1 week**: the V1 lock stays as the record of V1's decision, the account played V3, and `shadow_review` scores both. In `human_vs_ai.csv` it is `clean_ai_lock = no`. |
 
 Files in `data/processed/decisions/` as of 27 Nov: `current_squad.csv`
 (synced 27 Nov, includes Barcola); `gw11_review_v1`, `gw11_summary_v1`;
@@ -237,9 +244,7 @@ Checked against the files on 20 Nov:
     `suggest_transfers` shows the real effect, but doesn't change the choice.
 12. V1 ignores the opponent for goals and assists (see section 4). V3 tests
     the fix.
-13. There's no review yet for shadow picks. `gameweek_review` reads only
-    `gw{N}_decision_{version}.csv`. Add a review of `gw{N}_shadow_pick_v3.csv`
-    before GW14's comparison is needed.
+13. Done (5 Dec): `shadow_review.py` scores shadow picks.
 
 Before trusting anything above, check which files actually exist and contain
 these changes. Code given in chat has sometimes not been saved to disk.
@@ -248,13 +253,17 @@ these changes. Code given in chat has sometimes not been saved to disk.
 
 **First, the weekly routine.** GW14 is locked (5 Dec 10:34 UTC): no transfer,
 captain Groß, VC De Cuyper, Tavernier benched, predicted 58.88. The AI had
-suggested Tavernier → Barnes; the lock was made before the transfer, so the
-lock and the account both kept Tavernier. The first V3 shadow pick was also
-recorded for GW14 (Barcola → Barnes, captain Barnes, predicted 64.75).
-Still missing: GW13's result (`gameweek_review --gameweek 13`, the AI and
-human points for `human_vs_ai.csv` and the README). After GW14, review it,
-compare it with the V3 shadow pick, then run the routine for GW15 (deadline
-Sat 12 Dec 13:30 UTC). Start the routine in the morning of deadline day.
+suggested Tavernier → Barnes. The first V3 shadow pick was also recorded
+(Barcola → Barnes, captain Barnes, predicted 64.75), and **the account played
+V3's pick, not the V1 lock** (see section 6).
+Still missing: GW13's result. `shadow_review`'s GW13 control test gives
+actual 51, -4 hit, net 47 (no autosubs), but the app's AI and human points are
+still needed for `human_vs_ai.csv` and the README. After GW14, run
+`gameweek_review --gameweek 14` and `shadow_review --gameweek 14`, then
+decide with the owner which model the account follows from GW15. Rule 5 is
+about not changing V1's logic; switching the account to V3 is the owner's
+call, and should be recorded as such. Then run the routine for GW15
+(deadline Sat 12 Dec 13:30 UTC). Start it in the morning of deadline day.
 Nothing below should get in its way.
 
 **Content** (weekly shorts): a squad reveal before each deadline, using the
