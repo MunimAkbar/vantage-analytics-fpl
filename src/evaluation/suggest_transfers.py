@@ -23,8 +23,9 @@ import logging
 
 import pandas as pd
 
-from configs.fpl_constraints import SQUAD_BUDGET
+from configs.fpl_constraints import SQUAD_BUDGET, TRANSFER_HIT_COST
 from src.cleaning.utils import DATA_PROCESSED_DIR
+from src.optimization.lineup_selector import select_starting_xi
 from src.optimization.transfer_selector import select_squad_with_transfers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
@@ -33,7 +34,8 @@ logger = logging.getLogger(__name__)
 DECISIONS_DIR = DATA_PROCESSED_DIR / "decisions"
 SNAPSHOT_PATH = DECISIONS_DIR / "current_squad.csv"
 LIVE_NAME_COLUMN = "web_name"
-SCORE_COLUMN_BY_VERSION = {"v1": "xPts", "v2": "xPts_v2"}
+SCORE_COLUMN_BY_VERSION = {"v1": "xPts", "v2": "xPts_v2", "v3": "xPts"}
+CLOSE_CALL_MARGIN = 0.5  # xPts; alternatives closer than this are flagged
 
 
 def find_latest_locked_squad(version: str) -> tuple[int, set[str]]:
@@ -55,8 +57,21 @@ def load_current_squad(version: str) -> tuple[int, set[str], float, str]:
 
     Uses the synced account squad only if it is newer than the latest lock,
     so a stale sync can never silently override a more recent locked decision.
+    A version with no locks yet (e.g. a shadow model) uses the synced squad.
     """
-    gw, locked_names = find_latest_locked_squad(version)
+    try:
+        gw, locked_names = find_latest_locked_squad(version)
+    except FileNotFoundError:
+        if not SNAPSHOT_PATH.exists():
+            raise
+        snap = pd.read_csv(SNAPSHOT_PATH)
+        budget = SQUAD_BUDGET
+        if "budget_total" in snap.columns and pd.notna(snap["budget_total"].iloc[0]):
+            budget = float(snap["budget_total"].iloc[0])
+        snap_ts = pd.to_datetime(snap["synced_at_utc"].iloc[0], utc=True)
+        source = f"your synced account squad (synced {snap_ts:%Y-%m-%d %H:%M} UTC; no {version} locks yet)"
+        return 0, set(snap[LIVE_NAME_COLUMN]), budget, source
+
     locked_path = DECISIONS_DIR / f"gw{gw}_decision_{version}.csv"
     locked_ts = pd.to_datetime(pd.read_csv(locked_path)["decision_timestamp_utc"].iloc[0], utc=True)
 
@@ -92,6 +107,73 @@ def load_live_predictions(version: str) -> pd.DataFrame:
     df = pd.read_csv(path)
     score_col = SCORE_COLUMN_BY_VERSION[version]
     return df.rename(columns={score_col: "xPts", LIVE_NAME_COLUMN: "name"})
+
+
+def squad_objective(squad: pd.DataFrame, hits: int) -> float:
+    """What the transfer ILP maximises: all 15 players' xPts minus hit costs."""
+    return float(squad["xPts"].sum()) - TRANSFER_HIT_COST * hits
+
+
+def playing_value(squad: pd.DataFrame) -> float | None:
+    """Best starting XI's xPts plus the captain's again. Bench players only
+    count if they would start, which is closer to what a transfer is worth."""
+    if len(squad) != 15:
+        return None
+    starting_xi, _ = select_starting_xi(squad)
+    return float(starting_xi["xPts"].sum() + starting_xi["xPts"].max())
+
+
+def plan_text(old_names: set[str], squad: pd.DataFrame) -> str:
+    outs = sorted(old_names - set(squad["name"]))
+    ins = sorted(set(squad["name"]) - old_names)
+    return f"sell {', '.join(outs)}; buy {', '.join(ins)}" if outs else "no transfer"
+
+
+def print_decision_check(predictions, old_names, free_transfers, budget, best_squad, best_hits) -> None:
+    """Display only: shows how close the suggestion was to the alternatives,
+    and whether any hit pays off for the starting XI. It never changes the
+    suggestion itself."""
+    def solve(**kwargs):
+        return select_squad_with_transfers(
+            predictions, old_names, free_transfers, name_col="name", budget=budget, **kwargs
+        )
+
+    old_squad = predictions[predictions["name"].isin(old_names)]
+    best_obj = squad_objective(best_squad, best_hits)
+    players_out = sorted(old_names - set(best_squad["name"]))
+
+    print(f"\n{'-'*70}")
+    print("HOW CLOSE WAS IT?  (all 15 players' xPts, hits included)")
+    print(f"  Suggested plan: {best_obj - squad_objective(old_squad, 0):+.2f} vs no transfers")
+    for out_name in players_out:
+        try:
+            alt_squad, _, alt_hits = solve(force_keep={out_name})
+        except RuntimeError:
+            continue
+        gap = best_obj - squad_objective(alt_squad, alt_hits)
+        if gap < 0:
+            flag = "   <- BETTER than the suggestion"
+        elif gap < CLOSE_CALL_MARGIN:
+            flag = "   <- CLOSE CALL"
+        else:
+            flag = ""
+        print(f"  If you keep {out_name}: {plan_text(old_names, alt_squad)}  ({gap:.2f} worse){flag}")
+
+    v_old = playing_value(old_squad)
+    v_best = playing_value(best_squad)
+    if v_old is not None and v_best is not None:
+        print("\nSTARTING XI + CAPTAIN  (bench players only count if they would start)")
+        print(f"  Now: {v_old:.2f}  ->  after the suggested plan: {v_best - TRANSFER_HIT_COST * best_hits:.2f}"
+              f"{f'  (after the -{TRANSFER_HIT_COST * best_hits:g} hit)' if best_hits else ''}")
+
+        if best_hits:
+            free_squad, free_made, _ = solve(max_hits=0)
+            v_free = playing_value(free_squad)
+            if v_free is not None:
+                print(f"  Free transfers only ({plan_text(old_names, free_squad)}): {v_free:.2f}")
+                if v_best - TRANSFER_HIT_COST * best_hits <= v_free:
+                    print("  WARNING: the hit does not pay off for the starting XI. Bench cover would play anyway,")
+                    print("    so the free-transfer-only plan is at least as good this week.")
 
 
 def suggest(version: str, free_transfers: int, current_gameweek: int | None, budget_override: float | None) -> None:
@@ -146,6 +228,8 @@ def suggest(version: str, free_transfers: int, current_gameweek: int | None, bud
                 out_xpts = predictions[predictions["name"] == o]["xPts"].values[0]
                 in_xpts = new_squad[new_squad["name"] == i]["xPts"].values[0]
                 print(f"{o:<20}{i:<20}  ({out_xpts:.2f} -> {in_xpts:.2f})")
+
+        print_decision_check(predictions, old_squad_names, free_transfers, budget, new_squad, hits_taken)
 
     print(f"{'='*70}\n")
 

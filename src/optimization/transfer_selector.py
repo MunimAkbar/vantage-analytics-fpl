@@ -30,6 +30,7 @@ def select_squad_with_transfers(
     hit_cost: float = TRANSFER_HIT_COST,
     name_col: str = "name",
     max_hits: int | None = 2,
+    force_keep: set[str] | None = None,
 ) -> tuple[pd.DataFrame, int, int]:
     """Solves the transfer-constrained squad selection ILP.
 
@@ -40,6 +41,10 @@ def select_squad_with_transfers(
     unrealistic for a real FPL manager. Default of 2 reflects the
     practical maximum any rational manager would consider in one week.
     Set to None to remove the cap (used in backtesting only).
+
+    force_keep names current players the solver may not sell. It is used
+    only to show alternative plans ("what if I keep X?"); the default
+    (None) leaves the optimisation exactly as before.
     """
     players = predictions.reset_index(drop=True)
     n = len(players)
@@ -63,6 +68,11 @@ def select_squad_with_transfers(
     for position, count in position_counts.items():
         idxs = players.index[players["position"] == position]
         prob += pulp.lpSum(select[i] for i in idxs) == count
+
+    if force_keep:
+        for i in old_indices:
+            if players.loc[i, name_col] in force_keep:
+                prob += select[i] == 1
 
     for club in players["team_name"].unique():
         idxs = players.index[players["team_name"] == club]
