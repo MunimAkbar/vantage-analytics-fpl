@@ -4,7 +4,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (5 Dec 2026):** **GW14 locked** before the deadline (V1); this week the account plays V3's pre-deadline pick. **AI vs human since the first clean lock (GW11): AI 109, human 87.** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (5 Dec 2026):** **GW14 locked** before the deadline (V1); this week the account plays V3's pre-deadline pick. **AI vs human since the first clean lock (GW11): AI 156, human 129 (AI ahead 2 weeks to 1).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
@@ -104,7 +104,7 @@ A locked decision is written to disk *before* the gameweek deadline and is never
 | **GW10** | V1 (advised) | Not locked | — | 70 | The lock was never confirmed. The 3 suggested transfers and the suggested captain (Barry) were played. AI-advised, not a locked AI decision. |
 | **GW11** | V1 | ✅ Locked & reviewed | 59.82 | 39 | Suspended Thiago → Evanilson (1 free transfer, no hit). Captain Barry scored 2; Haaland, Gibbs-White and Rushworth also scored 2 each. Best: Tavernier 8. A low-scoring week overall: the human team scored 44. |
 | **GW12** | V1 | ✅ Locked & reviewed | 62.56 | 70 | Mbeumo → Barcola (1 free transfer, no hit). Captain Tavernier scored 10, Gibbs-White 13, Haaland 9. Barcola scored 2. The human team scored 43. |
-| **GW13** | V1 | 🔒 Locked | 60.45 (before −4) | *pending* | Midweek round. Bogle (suspended) → Pau and E.Le Fée (injured) → Groß, one −4 hit. Captain Tavernier, VC Gibbs-White. |
+| **GW13** | V1 | ✅ Locked & reviewed | 60.45 (before −4) | 51 − 4 = **47** | Midweek round. Bogle (suspended) → Pau and E.Le Fée (injured) → Groß, one −4 hit; Pau scored 1, Groß 3, so the hit didn't pay. Captain Tavernier played 28 minutes and scored 1. Best: Verbruggen 10. The human team scored 42. |
 | **GW14** | V1 lock / **V3 played** | 🔒 Locked | 58.88 (V1) · 64.75 (V3) | *pending* | **V1 lock:** no transfer, captain Groß, VC De Cuyper. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **The account played V3's pre-deadline shadow pick instead:** Barcola → Barnes, captain Barnes, VC Groß. Not a clean V1 week; both picks are scored on the same results. |
 
 ### 🆚 AI vs Human
@@ -115,7 +115,10 @@ Counted from GW11, the first week where the AI's lock and the real account match
 | :--- | :---: | :---: | :---: |
 | 11 | 39 | 44 | Human +5 |
 | 12 | 70 | 43 | AI +27 |
-| **Total** | **109** | **87** | **AI +22** |
+| 13 | 47 | 42 | AI +5 |
+| **Total** | **156** | **129** | **AI +27** |
+
+AI points are the app total after transfer hits.
 
 Records the experiment needs to keep are copied to [`data/records/`](data/records).
 
