@@ -4,7 +4,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (1 Dec 2026):** **GW13 locked** before the deadline (V1). **AI vs human since the first clean lock (GW11): AI 109, human 87.** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (5 Dec 2026):** **GW14 locked** before the deadline (V1). **AI vs human since the first clean lock (GW11): AI 109, human 87.** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
@@ -78,6 +78,7 @@ The system operates as an end-to-end modular pipeline. Each module in [`src/`](s
 - [x] **Phase 3: Expected Points (xP) Prediction Models**
   - **V1 (Baseline Physics Engine):** Direct FPL scoring rule modeling driven by $P(\text{start})$, expected goals ($xG$), expected assists ($xA$), clean sheet probability, and expected bonus proxies.
   - **V2 (Ridge Machine Learning Model):** Trained on multi-season rolling historical features with season-based walk-forward validation (Train on seasons 2020-23, Validate on 2023-24, Test on 2024-25). **Validation MAE: 1.023, Test MAE: 1.061** (vs. 1.503 naive baseline).
+  - **V3 (experimental, shadow only):** V1 plus this week's opponent. V1 scores goals and assists without looking at the opponent. This season's data shows a player's xG+xA per 90 is about 14% above his own average against easy opponents (FDR 2) and 36% below it against the hardest (FDR 5). V3 fits that effect each week from finished matches only. It is not backtested yet: it records its own pick before every deadline ([`shadow_pick.py`](src/evaluation/shadow_pick.py)), and the live comparison with V1 will decide whether it is better. V1 keeps running the real account, so the scoreboard keeps its meaning.
 - [x] **Phase 4: Squad & Lineup Optimization** — Integer Linear Programming (ILP) solvers using `PuLP`:
   - **15-Player Squad Solver:** Selects 2 GK, 5 DEF, 5 MID, 3 FWD under budget ($\le £100.0\text{M}$) and max 3 players per club.
   - **Starting XI & Captain Solver:** Chooses optimal legal tactical formation (1 GK, 3–5 DEF, 3–5 MID, 1–3 FWD), assigns Captain ($2\times$) & Vice-Captain, and orders the bench.
@@ -88,7 +89,7 @@ The system operates as an end-to-end modular pipeline. Each module in [`src/`](s
 
 ---
 
-## 📈 Live Season Record (up to GW13)
+## 📈 Live Season Record (up to GW14)
 
 A locked decision is written to disk *before* the gameweek deadline and is never edited afterwards. Weeks without a lock are listed too, with the reason. Predicted points are the starting XI plus the captain's double.
 
@@ -104,6 +105,7 @@ A locked decision is written to disk *before* the gameweek deadline and is never
 | **GW11** | V1 | ✅ Locked & reviewed | 59.82 | 39 | Suspended Thiago → Evanilson (1 free transfer, no hit). Captain Barry scored 2; Haaland, Gibbs-White and Rushworth also scored 2 each. Best: Tavernier 8. A low-scoring week overall: the human team scored 44. |
 | **GW12** | V1 | ✅ Locked & reviewed | 62.56 | 70 | Mbeumo → Barcola (1 free transfer, no hit). Captain Tavernier scored 10, Gibbs-White 13, Haaland 9. Barcola scored 2. The human team scored 43. |
 | **GW13** | V1 | 🔒 Locked | 60.45 (before −4) | *pending* | Midweek round. Bogle (suspended) → Pau and E.Le Fée (injured) → Groß, one −4 hit. Captain Tavernier, VC Gibbs-White. |
+| **GW14** | V1 | 🔒 Locked | 58.88 | *pending* | No transfer. Captain Groß, VC De Cuyper, Tavernier benched. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **V3 shadow pick:** Barcola → Barnes, captain Barnes, 64.75. |
 
 ### 🆚 AI vs Human
 
@@ -159,7 +161,8 @@ vantage-analytics/
 │   │   └── build_historical_features.py # Leak-free historical features (.shift(1))
 │   ├── models/                 # Predictive expected points models
 │   │   ├── xpts_v1.py          # Rule-based physics baseline
-│   │   └── xpts_v2.py          # Ridge Regression ML engine (walk-forward split)
+│   │   ├── xpts_v2.py          # Ridge Regression ML engine (walk-forward split)
+│   │   └── xpts_v3.py          # Experimental: V1 + opponent adjustment (shadow only)
 │   ├── optimization/           # PuLP ILP mathematical optimization solvers
 │   │   ├── squad_selector.py   # Initial 15-player squad solver
 │   │   ├── lineup_selector.py  # XI formation, captaincy & bench ordering
@@ -171,6 +174,7 @@ vantage-analytics/
 │       ├── sync_squad.py       # Snapshot of the real account squad (not a lock)
 │       ├── suggest_transfers.py# Transfer suggestion for the next GW from the real squad
 │       ├── lock_squad.py       # Pre-deadline XI/captain lock, confirmed by typing LOCK
+│       ├── shadow_pick.py      # Pre-deadline record of V3's own pick, for comparison
 │       ├── backtest_v2.py      # Unconstrained full-season historical simulation
 │       ├── backtest_v2_transfers.py # Realistic transfer-constrained simulation
 │       ├── show_squad.py       # Terminal UI for viewing active squad/XI
@@ -217,16 +221,21 @@ python -m src.models.xpts_v2 --predict    # optional; --train retrains the Ridge
 #    --budget is squad sell value plus money in the bank.
 python -m src.evaluation.sync_squad --budget 100.4
 
-# 2. Suggest transfers; set --free-transfers to what the app shows
+# 2. Suggest transfers; set --free-transfers to what the app shows.
+#    Also prints near-ties ("CLOSE CALL") and whether any -4 hit pays off for the XI.
 python -m src.evaluation.suggest_transfers --version v1 --free-transfers 1
 
-# 3. Make the transfers in the app, update account_squad.txt, then sync again
+# 3. Record V3's shadow pick from the same squad, before making any transfers
+python -m src.models.xpts_v3
+python -m src.evaluation.shadow_pick --gameweek 15 --free-transfers 1
+
+# 4. Make the transfers in the app, update account_squad.txt, then sync again
 python -m src.evaluation.sync_squad --budget 100.4
 
-# 4. Lock the XI, captain and VC (asks you to type LOCK; refuses after the deadline)
-python -m src.evaluation.lock_squad --gameweek 11
+# 5. Lock the XI, captain and VC (asks you to type LOCK; refuses after the deadline)
+python -m src.evaluation.lock_squad --gameweek 15
 
-# 5. Show the locked squad, then set the same lineup in the app
+# 6. Show the locked squad, then set the same lineup in the app
 python -m src.evaluation.show_squad
 ```
 
