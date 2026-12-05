@@ -1,9 +1,9 @@
 # Vantage Analytics: context for Claude Code
 
 Read this whole file before doing anything. It covers the project's history,
-its rules, its current state, and what to do next. Last updated 1 Dec 2026,
-after GW13 was locked (deadline Tue 1 Dec 18:30 UTC), 2026-27 season.
-Read the GW14 deadline from `gameweeks.csv` after the next fetch.
+its rules, its current state, and what to do next. Last updated 5 Dec 2026,
+after GW14 was locked (deadline Sat 5 Dec 11:00 UTC), 2026-27 season.
+GW15 deadline: Sat 12 Dec 13:30 UTC (18:30 Pakistan time).
 
 Repo: https://github.com/MunimAkbar/vantage-analytics-fpl (public)
 The owner works on Windows, in PowerShell, with a Python venv, at
@@ -94,6 +94,19 @@ Two data gotchas already handled:
   every week (unrealistic), and **1760 points** under real transfer rules (47
   transfers, 9 hits). That is below a good human manager's typical 2000-2200,
   mostly because transfer planning is greedy, one week at a time.
+- **V1 ignores the opponent for attacking returns** (found 5 Dec). Goal and
+  assist points are xG/xA per 90 × points, scaled only by minutes. Fixture
+  difficulty only enters the clean-sheet term, through the 5-game average.
+  This season's data (1,727 appearances of 60+ minutes up to GW13) shows
+  xG+xA per 90, relative to the player's own average, of about +14% at FDR 2,
+  +1% at FDR 3, -11% at FDR 4 and -36% at FDR 5. Don't fix this in V1 (rule 5).
+- **V3, experimental, shadow only** (`src/models/xpts_v3.py`, added 5 Dec).
+  V1's formula plus (a) an attack multiplier on goal, assist and bonus points
+  for this week's opponent, fitted at run time from `player_history.csv`
+  (finished matches only, so no leakage; first fit 1.427 - 0.140 × FDR,
+  clamped to 0.6-1.4), and (b) clean-sheet odds from this week's fixture
+  instead of the 5-game average. It has **not** been backtested; the live
+  shadow comparison decides whether it beats V1. It never drives the account.
 
 ## 5. The weekly tools and the routine
 
@@ -102,7 +115,22 @@ Two data gotchas already handled:
   `E.Le Fee`) and writes `decisions/current_squad.csv`. It's a snapshot of the
   real account, never a lock. `--budget` is squad value plus money in the bank.
 - `suggest_transfers.py` starts from whichever is newer: the latest lock or
-  the synced squad. Paid hits are capped at 2.
+  the synced squad. Paid hits are capped at 2. Since 5 Dec it also prints
+  (display only, the suggestion itself is unchanged):
+  - **"How close was it?"**: for each player it sells, the best plan that keeps
+    him, flagged `CLOSE CALL` if within 0.5 xPts. GW14 example: selling
+    Tavernier beat selling Rogers by only 0.18.
+  - **Starting XI + captain value** before and after the plan, and for hits a
+    comparison with the free-transfers-only plan, with a warning when the
+    hit doesn't pay off once bench cover is counted (the GW13 Pau case).
+  - `--version v3` works too; a version with no locks starts from the sync.
+  - If it runs before re-syncing and the latest lock is newer, it uses the
+    lock with a flat 100.0 budget. Always sync first.
+- `shadow_pick.py` (added 5 Dec) records V3's own pick (transfers from the
+  synced squad, XI, captain) to `data/records/gw{N}_shadow_pick_v3.csv`
+  before the deadline. It uses the same deadline check as `lock_squad`, and
+  never overwrites. Each week it starts from the real squad, so it compares
+  one week's decisions, not a separate season-long team.
 - `lock_squad.py` picks XI, captain and vice-captain from the synced squad and
   V1 predictions, prints the plan, and locks only after the user types `LOCK`.
   It refuses if the gameweek isn't `is_next`, if the deadline has passed, or if
@@ -124,7 +152,10 @@ The routine, the day before a deadline:
 3. Update `account_squad.txt` to match the app (`name, price, club`, sell
    prices from the app), save it, then run `sync_squad`. The sync reads only
    this file, so check its output lists the app's players.
-4. Run `suggest_transfers` with the free-transfer count from the app.
+4. Run `suggest_transfers` with the free-transfer count from the app, and read
+   the close-call and hit-check lines. Then run `xpts_v3` and
+   `shadow_pick --gameweek N --free-transfers F` **before** making any
+   transfers, so V3 starts from the same squad as V1.
 5. Make the transfers in the app, update `account_squad.txt`, run `sync_squad`
    again.
 6. Run `lock_squad`, check every name matches the app, type `LOCK`. Lock at
@@ -144,6 +175,7 @@ The routine, the day before a deadline:
 | 11 | V1 locked 20 Nov 18:29 UTC, about 16.5h before the deadline. Transfer: Thiago (suspended until 5 Dec) out, Evanilson in, 1 FT, no hit. Captain Barry, VC Evanilson, 3-4-3. Predicted 59.82 (XI + captain). The lock matches the real account squad. Budget 100.4, bank 3.6 after the transfer. **Actual 39** (review: Tavernier 8 best; Barry (C), Haaland, Gibbs-White, Rushworth 2 each). Human team scored 44. |
 | 12 | V1 locked 27 Nov 18:05 UTC, only 25 min before the deadline (the routine was started late). Transfer: Mbeumo out, Barcola (Liverpool, 8.1) in, 1 FT, no hit. Captain Tavernier, VC Evanilson, 3-4-3. Predicted 62.56. Davis on the bench with a calf knock (75%). The lock matches the real account squad. Budget 100.4. **Actual 70** (Gibbs-White 13, Tavernier (C) 10, Haaland 9; Barcola 2). Human team scored 43. |
 | 13 | Midweek round. V1 locked 1 Dec 18:18 UTC, only 12 min before the deadline (the routine was started late again). Transfers as the AI suggested: Bogle (suspended until 5 Dec) out, Pau (Aston Villa, 4.4) in; E.Le Fée (knee, back 13 Dec) out, Groß (Brighton, 6.4) in; one -4 hit. The owner followed both, although the hit was marginal: V1 ignores autosubs, so Pau's real gain over a bench defender was about 1.6 xPts. Captain Tavernier, VC Gibbs-White, 3-4-3. Predicted 60.45 before the hit. The lock matches the real account squad. |
+| 14 | V1 locked 5 Dec 10:34 UTC, 26 min before the deadline. The AI suggested Tavernier → Barnes, but the lock was made from the pre-transfer squad and the owner didn't make the transfer, so the account matches the lock: no transfer. Captain Groß, VC De Cuyper, Tavernier on the bench. Predicted 58.88. The owner questioned selling Tavernier rather than Rogers; the suggestion was a 0.18 xPts near-tie, decided by V1 ignoring the opponent. This led to the close-call check, the hit check, V3 and `shadow_pick`. V3 shadow pick: Barcola → Barnes, captain Barnes, predicted 64.75. |
 
 Files in `data/processed/decisions/` as of 27 Nov: `current_squad.csv`
 (synced 27 Nov, includes Barcola); `gw11_review_v1`, `gw11_summary_v1`;
@@ -200,17 +232,30 @@ Checked against the files on 20 Nov:
 8. Chips (wildcard, free hit, bench boost, triple captain) aren't modelled.
 9. Captain choice ignores correlated risk, such as captain and VC from one club.
 10. Transfers are planned one week at a time.
+11. The transfer ILP counts all 15 players' xPts equally, so improving a bench
+    player counts as much as a starter. The new XI + captain check in
+    `suggest_transfers` shows the real effect, but doesn't change the choice.
+12. V1 ignores the opponent for goals and assists (see section 4). V3 tests
+    the fix.
+13. There's no review yet for shadow picks. `gameweek_review` reads only
+    `gw{N}_decision_{version}.csv`. Add a review of `gw{N}_shadow_pick_v3.csv`
+    before GW14's comparison is needed.
 
 Before trusting anything above, check which files actually exist and contain
 these changes. Code given in chat has sometimes not been saved to disk.
 
 ## 8. What to do next
 
-**First, the weekly routine.** GW13 is locked. After GW13 finishes, run
-`gameweek_review --gameweek 13`, add GW13 to `human_vs_ai.csv` and the README,
-then run the routine in section 5 for GW14. GW12 and GW13 were both locked
-less than 30 minutes before the deadline: start the routine in the morning of
-deadline day. Nothing below should get in its way.
+**First, the weekly routine.** GW14 is locked (5 Dec 10:34 UTC): no transfer,
+captain Groß, VC De Cuyper, Tavernier benched, predicted 58.88. The AI had
+suggested Tavernier → Barnes; the lock was made before the transfer, so the
+lock and the account both kept Tavernier. The first V3 shadow pick was also
+recorded for GW14 (Barcola → Barnes, captain Barnes, predicted 64.75).
+Still missing: GW13's result (`gameweek_review --gameweek 13`, the AI and
+human points for `human_vs_ai.csv` and the README). After GW14, review it,
+compare it with the V3 shadow pick, then run the routine for GW15 (deadline
+Sat 12 Dec 13:30 UTC). Start the routine in the morning of deadline day.
+Nothing below should get in its way.
 
 **Content** (weekly shorts): a squad reveal before each deadline, using the
 `lock_squad` output, and an "AI vs Me" result after each gameweek, using the
