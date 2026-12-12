@@ -158,8 +158,9 @@ def run(gameweek: int, skip_checks: bool, assume_yes: bool) -> None:
     if not assume_yes:
         answer = input(f"\nLock this as GW{gameweek}'s decision? This cannot be undone. Type LOCK to confirm: ")
         if answer.strip() != "LOCK":
-            print("Cancelled — nothing was locked.")
-            raise SystemExit(0)
+            raise SystemExit(f"You typed '{answer.strip()}', not LOCK in capitals.")
+        # The prompt may have been left open past the deadline.
+        check_gameweek_and_deadline(gameweek, skip_checks)
 
     squad.sort_values(["position", "xPts"], ascending=[True, False]).to_csv(DATA_PROCESSED_DIR / f"squad_{VERSION}.csv", index=False)
     starting_xi.to_csv(DATA_PROCESSED_DIR / f"starting_xi_{VERSION}.csv", index=False)
@@ -173,13 +174,43 @@ def run(gameweek: int, skip_checks: bool, assume_yes: bool) -> None:
     print("View it any time with: python -m src.evaluation.show_squad --version v1")
 
 
+def print_result(gameweek: int, existed_before: bool) -> bool:
+    """Last thing printed on every run. Reads the lock file back from disk,
+    so it reports what was really saved. Returns True if the gameweek is locked."""
+    path = DECISIONS_DIR / f"gw{gameweek}_decision_{VERSION}.csv"
+    locked = path.exists()
+    print(f"\n{'#'*66}")
+    if locked:
+        lock = pd.read_csv(path)
+        made = pd.to_datetime(lock["decision_timestamp_utc"].iloc[0], utc=True)
+        print(f"  GW{gameweek} {'WAS ALREADY LOCKED (not changed)' if existed_before else 'LOCKED'}")
+        print(f"  {len(lock)} players saved at {made:%a %d %b %H:%M} UTC in {path.name}")
+    else:
+        print(f"  GW{gameweek} NOT LOCKED: no decision was saved.")
+        print("  If the deadline has not passed, run this again and type LOCK in capitals.")
+    print(f"{'#'*66}\n")
+    return locked
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Lock the squad you hold in the app for the next gameweek.")
     parser.add_argument("--gameweek", type=int, required=True)
     parser.add_argument("--skip-checks", action="store_true", help="Bypass the next-gameweek/deadline checks.")
     parser.add_argument("--yes", action="store_true", help="Skip the LOCK confirmation prompt.")
     args = parser.parse_args()
-    run(args.gameweek, args.skip_checks, args.yes)
+
+    existed_before = (DECISIONS_DIR / f"gw{args.gameweek}_decision_{VERSION}.csv").exists()
+    try:
+        run(args.gameweek, args.skip_checks, args.yes)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(f"\n{e.code}")
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped at the prompt.")
+    finally:
+        locked = print_result(args.gameweek, existed_before)
+    if not locked:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
