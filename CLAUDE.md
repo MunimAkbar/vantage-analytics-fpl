@@ -113,7 +113,11 @@ Two data gotchas already handled:
 - `sync_squad.py` reads `data/processed/account_squad.txt` (one player per
   line: `name, price, club`, with plain ASCII spellings like `Gross` and
   `E.Le Fee`) and writes `decisions/current_squad.csv`. It's a snapshot of the
-  real account, never a lock. `--budget` is squad value plus money in the bank.
+  real account, never a lock. Since 12 Dec it takes `--bank` (money in the
+  bank) instead of `--budget`, and works out the budget as the sell prices in
+  the file plus the bank. The optimizer then costs owned players at their sell
+  price, as FPL does. Out-of-date sell prices make the budget wrong, so compare
+  the printed sell value with the app.
 - `suggest_transfers.py` starts from whichever is newer: the latest lock or
   the synced squad. Paid hits are capped at 2. Since 5 Dec it also prints
   (display only, the suggestion itself is unchanged):
@@ -124,8 +128,9 @@ Two data gotchas already handled:
     comparison with the free-transfers-only plan, with a warning when the
     hit doesn't pay off once bench cover is counted (the GW13 Pau case).
   - `--version v3` works too; a version with no locks starts from the sync.
-  - If it runs before re-syncing and the latest lock is newer, it uses the
-    lock with a flat 100.0 budget. Always sync first.
+  - If it runs before re-syncing and the latest lock is newer, it keeps
+    the last sync's budget only if the 15 players are the same; otherwise it
+    warns and assumes a flat 100.0. Always sync first.
 - `shadow_pick.py` (added 5 Dec) records V3's own pick (transfers from the
   synced squad, XI, captain) to `data/records/gw{N}_shadow_pick_v3.csv`
   before the deadline. It uses the same deadline check as `lock_squad`, and
@@ -140,6 +145,8 @@ Two data gotchas already handled:
   matched `gameweek_review` (actual 51, -4 hit, net 47).
 - `lock_squad.py` picks XI, captain and vice-captain from the synced squad and
   V1 predictions, prints the plan, and locks only after the user types `LOCK`.
+  Every run ends with a `GW{N} LOCKED` or `GW{N} NOT LOCKED` box, read back from
+  the file on disk. It checks the deadline again after `LOCK` is typed.
   It refuses if the gameweek isn't `is_next`, if the deadline has passed, or if
   a lock already exists.
 - `show_squad.py` prints a lock. With no `--gameweek` it shows the latest.
@@ -157,16 +164,17 @@ The routine, the day before a deadline:
 2. Check `gameweeks.csv` shows the right `is_next` gameweek, and that the
    maximum `gameweek_id` in `player_history.csv` is the gameweek just played.
 3. Update `account_squad.txt` to match the app (`name, price, club`, sell
-   prices from the app), save it, then run `sync_squad`. The sync reads only
+   prices from the app), save it, then run `sync_squad --bank B`. The sync reads only
    this file, so check its output lists the app's players.
 4. Run `suggest_transfers` with the free-transfer count from the app, and read
    the close-call and hit-check lines. Then run `xpts_v3` and
    `shadow_pick --gameweek N --free-transfers F` **before** making any
    transfers, so V3 starts from the same squad as V1.
 5. Make the transfers in the app, update `account_squad.txt`, run `sync_squad`
-   again.
+   again with the new bank amount.
 6. Run `lock_squad`, check every name matches the app, type `LOCK`. Lock at
-   least an hour before the deadline.
+   least an hour before the deadline. It only counts if the last lines say
+   `LOCKED` (GW15 was missed this way).
 7. Set the same XI, captain and vice-captain in the app.
 
 ## 6. The record so far
@@ -235,8 +243,8 @@ Checked against the files on 20 Nov:
 6. Half done: `build_features.py` has `next_n_fixtures_difficulty`, but
    **`apply_manual_overrides` and `configs/manual_overrides.py` don't exist.**
    Build them before relying on overrides.
-7. Budget is simplified: one flat number per week. FPL's sell-price rule (you
-   keep half of a price rise) isn't modelled.
+7. Mostly done (12 Dec): the live tools use the real sell prices, but these are
+   typed in by hand from the app. The backtests still use market prices.
 8. Chips (wildcard, free hit, bench boost, triple captain) aren't modelled.
 9. Captain choice ignores correlated risk, such as captain and VC from one club.
 10. Transfers are planned one week at a time.
