@@ -222,8 +222,8 @@ python -m src.models.xpts_v2 --predict    # optional; --train retrains the Ridge
 ```bash
 # 1. Write the squad held in the app to data/processed/account_squad.txt
 #    (one player per line: name, price, club), then snapshot it.
-#    --budget is squad sell value plus money in the bank.
-python -m src.evaluation.sync_squad --budget 100.4
+#    Use the sell prices shown in the app; --bank is the money in the bank.
+python -m src.evaluation.sync_squad --bank 4.8
 
 # 2. Suggest transfers; set --free-transfers to what the app shows.
 #    Also prints near-ties ("CLOSE CALL") and whether any -4 hit pays off for the XI.
@@ -234,7 +234,7 @@ python -m src.models.xpts_v3
 python -m src.evaluation.shadow_pick --gameweek 15 --free-transfers 1
 
 # 4. Make the transfers in the app, update account_squad.txt, then sync again
-python -m src.evaluation.sync_squad --budget 100.4
+python -m src.evaluation.sync_squad --bank 4.8
 
 # 5. Lock the XI, captain and VC (asks you to type LOCK; refuses after the deadline)
 python -m src.evaluation.lock_squad --gameweek 15
