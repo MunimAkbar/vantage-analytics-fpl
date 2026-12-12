@@ -176,6 +176,20 @@ def print_decision_check(predictions, old_names, free_transfers, budget, best_sq
                     print("    so the free-transfer-only plan is at least as good this week.")
 
 
+def print_playing_time_warnings(predictions: pd.DataFrame, players_in: set[str]) -> None:
+    """Display only: flags suggested signings who have missed most recent
+    matches. V1 ignores missed matches, so it can rate them as sure starters."""
+    path = DATA_PROCESSED_DIR / "player_history.csv"
+    if not path.exists():
+        return
+    history = pd.read_csv(path).sort_values("gameweek_id")
+    for row in predictions[predictions["name"].isin(players_in)].itertuples():
+        recent = history[history["player_id"] == row.id].tail(5)
+        started = int((recent["minutes"] >= 60).sum())
+        if started < 3:
+            print(f"  WARNING: {row.name} played 60+ minutes in only {started} of the last {len(recent)} matches.")
+
+
 def suggest(version: str, free_transfers: int, current_gameweek: int | None, budget_override: float | None) -> None:
     if current_gameweek is None:
         current_gameweek, old_squad_names, budget, source = load_current_squad(version)
@@ -229,6 +243,7 @@ def suggest(version: str, free_transfers: int, current_gameweek: int | None, bud
                 in_xpts = new_squad[new_squad["name"] == i]["xPts"].values[0]
                 print(f"{o:<20}{i:<20}  ({out_xpts:.2f} -> {in_xpts:.2f})")
 
+        print_playing_time_warnings(predictions, players_in)
         print_decision_check(predictions, old_squad_names, free_transfers, budget, new_squad, hits_taken)
 
     print(f"{'='*70}\n")
