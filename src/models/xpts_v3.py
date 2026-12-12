@@ -1,22 +1,22 @@
 """
 xpts_v3.py
 
-V3 (experimental, runs beside V1): V1's formula plus next-fixture
-adjustments. V1 itself is unchanged and still drives the real account.
+V3 (experimental, runs beside V1). V1 is unchanged.
 
-What V3 changes relative to V1:
-  1. Goal, assist and bonus points are scaled by an attack multiplier for
-     this week's opponent (next_fixture_difficulty). V1 ignores the opponent
-     for attacking returns.
-  2. Clean-sheet odds use this week's fixture difficulty instead of the
-     average of the next five.
+Differences from V1:
+  1. Playing time counts missed matches. V1 averages only the matches a
+     player appeared in, so one 90-minute game in 14 looked like a certain
+     starter (Saliba, GW15). V3 uses each player's last ROLE_WINDOW matches,
+     zeros included, with recent ones weighted more.
+  2. Small samples are pulled towards the position's average. xG and xA per
+     90 are blended with PRIOR_90S matches of league-average output.
+  3. Goal, assist and bonus points are scaled for this week's opponent. The
+     multiplier is fitted at run time on finished matches only.
+  4. Clean-sheet odds use this week's fixture, not a five-game average.
 
-The attack multiplier is fitted at run time from player_history.csv
-(finished matches only, so nothing after the deadline is used): for every
-60+ minute appearance, the player's xG+xA per 90 relative to their own
-season average, regressed on that match's fixture difficulty. On the
-2026-27 data up to GW13 this gave roughly +14% at FDR 2, -11% at FDR 4
-and -36% at FDR 5.
+The settings below were chosen on GW4-10 and tested on GW11-14; rerun with
+    python -m src.evaluation.backtest_v3
+The first V3 (GW14 and GW15 shadow picks) had only changes 3 and 4.
 
 Usage:
     python -m src.models.xpts_v3
@@ -31,14 +31,17 @@ import logging
 import numpy as np
 import pandas as pd
 
-from configs.fpl_scoring import ASSIST_POINTS, CLEAN_SHEET_POINTS, GOAL_POINTS
+from configs.fpl_scoring import (
+    ASSIST_POINTS,
+    CLEAN_SHEET_POINTS,
+    GOAL_POINTS,
+    MINUTES_POINTS_60_PLUS,
+    MINUTES_POINTS_UNDER_60,
+)
 from src.cleaning.utils import DATA_PROCESSED_DIR
 from src.models.xpts_v1 import (
-    bonus_points_proxy,
     clean_sheet_probability,
-    expected_match_involvement,
     load_features,
-    minutes_points,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
@@ -48,6 +51,12 @@ MIN_MINUTES = 60          # only count proper appearances when fitting
 MIN_PLAYER_XGI90 = 0.1    # skip players with almost no attacking output
 MIN_FIT_ROWS = 300        # below this, don't trust the fit; use no adjustment
 MULTIPLIER_BOUNDS = (0.6, 1.4)
+
+ROLE_WINDOW = 8           # matches used for playing time, missed ones included
+ROLE_DECAY = 0.65         # each older match counts this much of the next one
+RATE_WINDOW = 8           # appearances used for xG and xA per 90
+PRIOR_90S = 3.0           # league-average 90s mixed into each player's rates
+UNAVAILABLE = ["i", "s", "u", "n"]  # injured, suspended, gone, ineligible
 
 
 def fit_attack_multiplier(history: pd.DataFrame, fixtures: pd.DataFrame) -> tuple[float, float] | None:
@@ -83,35 +92,74 @@ def attack_multiplier(fdr: float, coef: tuple[float, float] | None) -> float:
     return max(low, min(high, intercept + slope * fdr))
 
 
-def compute_xpts_v3(row: pd.Series, coef: tuple[float, float] | None) -> pd.Series:
-    position = row["position"]
-    p_start = row["p_start"]
-    mult = attack_multiplier(row.get("next_fixture_difficulty"), coef)
-
-    min_pts = minutes_points(row)
-    xg_match, xa_match = expected_match_involvement(row)
-    xg_match, xa_match = xg_match * mult, xa_match * mult
-
-    goal_pts = p_start * xg_match * GOAL_POINTS.get(position, 0)
-    assist_pts = p_start * xa_match * ASSIST_POINTS
-
-    cs_fdr = row.get("next_fixture_difficulty")
-    if pd.isna(cs_fdr):
-        cs_fdr = row.get("fixture_run_difficulty")
-    cs_pts = p_start * clean_sheet_probability(cs_fdr) * CLEAN_SHEET_POINTS.get(position, 0)
-
-    bonus_pts = p_start * bonus_points_proxy(xg_match, xa_match)
-
-    xpts = min_pts + goal_pts + assist_pts + cs_pts + bonus_pts
-    return pd.Series({
-        "attack_multiplier": round(mult, 3),
-        "minutes_pts": round(min_pts, 2),
-        "goal_pts": round(goal_pts, 2),
-        "assist_pts": round(assist_pts, 2),
-        "clean_sheet_pts": round(cs_pts, 2),
-        "bonus_pts": round(bonus_pts, 2),
-        "xPts": round(xpts, 2),
+def playing_time(history: pd.DataFrame) -> pd.DataFrame:
+    """Recency-weighted share of recent matches with 60+ minutes and 1-59
+    minutes, plus the expected fraction of 90 minutes. Missed matches count."""
+    recent = history.sort_values(["player_id", "gameweek_id"]).groupby("player_id").tail(ROLE_WINDOW).copy()
+    weight = ROLE_DECAY ** recent.groupby("player_id").cumcount(ascending=False)
+    minutes = recent["minutes"]
+    parts = pd.DataFrame({
+        "player_id": recent["player_id"],
+        "share_60": (minutes >= 60) * weight,
+        "share_sub": ((minutes > 0) & (minutes < 60)) * weight,
+        "minutes_share": minutes / 90 * weight,
+        "weight": weight,
     })
+    total = parts.groupby("player_id").sum()
+    return total[["share_60", "share_sub", "minutes_share"]].div(total["weight"], axis=0)
+
+
+def shrunk_rates(history: pd.DataFrame, positions: pd.Series) -> pd.DataFrame:
+    """xG and xA per 90 over recent appearances, pulled towards the average
+    for the player's position. positions maps player id -> position."""
+    cols = ["expected_goals", "expected_assists"]
+    played = history[history["minutes"] > 0].sort_values(["player_id", "gameweek_id"]).copy()
+    played["position"] = played["player_id"].map(positions)
+
+    league = played.groupby("position")[cols + ["minutes"]].sum()
+    league = league[cols].div(league["minutes"] / 90, axis=0)
+    recent = played.groupby("player_id").tail(RATE_WINDOW).groupby("player_id")[cols + ["minutes"]].sum()
+    recent = recent.reindex(positions.index).fillna(0)
+
+    nineties = recent["minutes"] / 90
+    return pd.DataFrame({
+        c: (recent[c] + PRIOR_90S * positions.map(league[c])) / (nineties + PRIOR_90S) for c in cols
+    })
+
+
+def predict(features: pd.DataFrame, players: pd.DataFrame, history: pd.DataFrame,
+            coef: tuple[float, float] | None) -> pd.DataFrame:
+    """Adds V3's point breakdown to features. history must only hold matches
+    before the gameweek being predicted."""
+    out = features.reset_index(drop=True).copy()
+    position = out["position"]
+
+    time = playing_time(history).reindex(out["id"]).fillna(0).reset_index(drop=True)
+    rates = shrunk_rates(history, out.set_index("id")["position"]).reset_index(drop=True)
+    info = players.set_index("id").reindex(out["id"]).reset_index(drop=True)
+    available = (info["chance_of_playing_next_round"].fillna(100) / 100).where(
+        ~info["status"].isin(UNAVAILABLE), 0.0)
+
+    fdr = out["next_fixture_difficulty"]
+    mult = fdr.map(lambda d: attack_multiplier(d, coef), na_action=None)
+    xg = rates["expected_goals"] * time["minutes_share"] * mult
+    xa = rates["expected_assists"] * time["minutes_share"] * mult
+    clean_sheet = fdr.fillna(out["fixture_run_difficulty"]).map(clean_sheet_probability, na_action=None)
+
+    parts = pd.DataFrame({
+        "minutes_pts": MINUTES_POINTS_60_PLUS * time["share_60"] + MINUTES_POINTS_UNDER_60 * time["share_sub"],
+        "goal_pts": xg * position.map(GOAL_POINTS),
+        "assist_pts": xa * ASSIST_POINTS,
+        "clean_sheet_pts": time["share_60"] * clean_sheet * position.map(CLEAN_SHEET_POINTS),
+        "bonus_pts": ((xg + xa) * 1.2).clip(upper=3.0),
+    }).mul(available, axis=0)
+
+    out["p_start"] = (available * time["share_60"]).round(3)
+    out["attack_multiplier"] = mult.round(3)
+    for c in parts:
+        out[c] = parts[c].round(2)
+    out["xPts"] = parts.sum(axis=1).round(2)
+    return out
 
 
 def run(position: str | None = None, top: int = 20) -> pd.DataFrame:
@@ -121,10 +169,10 @@ def run(position: str | None = None, top: int = 20) -> pd.DataFrame:
 
     coef = fit_attack_multiplier(history, fixtures)
     if coef is None:
-        logger.warning("Not enough history to fit the attack multiplier; V3 equals V1 this week.")
+        logger.warning("Not enough history to fit the attack multiplier; no opponent adjustment this week.")
 
-    breakdown = features.apply(compute_xpts_v3, axis=1, coef=coef)
-    predictions = pd.concat([features, breakdown], axis=1).sort_values("xPts", ascending=False)
+    players = pd.read_csv(DATA_PROCESSED_DIR / "players.csv")
+    predictions = predict(features, players, history, coef).sort_values("xPts", ascending=False)
 
     out_path = DATA_PROCESSED_DIR / "predictions_v3.csv"
     predictions.to_csv(out_path, index=False)
@@ -140,7 +188,7 @@ def run(position: str | None = None, top: int = 20) -> pd.DataFrame:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the experimental V3 xPts model (V1 + fixture adjustment).")
+    parser = argparse.ArgumentParser(description="Run the experimental V3 xPts model (playing time, small samples, opponent).")
     parser.add_argument("--position", choices=["GK", "DEF", "MID", "FWD"], default=None)
     parser.add_argument("--top", type=int, default=20)
     args = parser.parse_args()
