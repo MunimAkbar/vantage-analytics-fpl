@@ -31,6 +31,7 @@ def select_squad_with_transfers(
     name_col: str = "name",
     max_hits: int | None = 2,
     force_keep: set[str] | None = None,
+    sell_prices: dict[str, float] | None = None,
 ) -> tuple[pd.DataFrame, int, int]:
     """Solves the transfer-constrained squad selection ILP.
 
@@ -45,9 +46,19 @@ def select_squad_with_transfers(
     force_keep names current players the solver may not sell. It is used
     only to show alternative plans ("what if I keep X?"); the default
     (None) leaves the optimisation exactly as before.
+
+    sell_prices gives what FPL pays for each player you own. Those players
+    are then costed at their sell price instead of the market price, and
+    budget must be the sum of the sell prices plus the bank. Keeping a
+    player therefore costs nothing extra, and selling one raises exactly
+    what the app would give you. None costs everyone at the market price.
     """
     players = predictions.reset_index(drop=True)
     n = len(players)
+    cost = players["now_cost"].astype(float)
+    if sell_prices:
+        owned = players[name_col].isin(old_squad_names)
+        cost = players[name_col].map(sell_prices).where(owned).fillna(cost)
 
     prob = pulp.LpProblem("fpl_squad_with_transfers", pulp.LpMaximize)
     select = [pulp.LpVariable(f"select_{i}", cat="Binary") for i in range(n)]
@@ -63,7 +74,7 @@ def select_squad_with_transfers(
         prob += hits <= max_hits
 
     prob += pulp.lpSum(select[i] * players.loc[i, "xPts"] for i in range(n)) - hit_cost * hits
-    prob += pulp.lpSum(select[i] * players.loc[i, "now_cost"] for i in range(n)) <= budget
+    prob += pulp.lpSum(select[i] * cost[i] for i in range(n)) <= budget + 1e-6
 
     for position, count in position_counts.items():
         idxs = players.index[players["position"] == position]

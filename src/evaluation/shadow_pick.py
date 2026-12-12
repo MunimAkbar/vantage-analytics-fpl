@@ -33,6 +33,7 @@ from src.evaluation.suggest_transfers import (
     SNAPSHOT_PATH,
     load_live_predictions,
     plan_text,
+    snapshot_money,
 )
 from src.optimization.lineup_selector import select_starting_xi
 from src.optimization.transfer_selector import select_squad_with_transfers
@@ -49,7 +50,7 @@ def make_shadow_pick(gameweek: int, version: str, free_transfers: int, out_dir: 
 
     snap = pd.read_csv(SNAPSHOT_PATH)
     old_names = set(snap[LIVE_NAME_COLUMN])
-    budget = float(snap["budget_total"].iloc[0]) if pd.notna(snap["budget_total"].iloc[0]) else 100.0
+    budget, sell_prices = snapshot_money(snap)
 
     pred_path = DATA_PROCESSED_DIR / f"predictions_{version}.csv"
     age_hours = (datetime.now(timezone.utc).timestamp() - pred_path.stat().st_mtime) / 3600
@@ -59,6 +60,7 @@ def make_shadow_pick(gameweek: int, version: str, free_transfers: int, out_dir: 
     predictions = load_live_predictions(version)
     squad, transfers_made, hits = select_squad_with_transfers(
         predictions, old_names, free_transfers, name_col="name", budget=budget,
+        sell_prices=sell_prices,
     )
     starting_xi, _ = select_starting_xi(squad)
     ranked = starting_xi.sort_values("xPts", ascending=False)

@@ -13,7 +13,7 @@ Advisory only: it never touches locked decision files.
 
 Usage:
     python -m src.evaluation.suggest_transfers --version v1 --free-transfers 3
-    python -m src.evaluation.suggest_transfers --version v1 --free-transfers 3 --budget 100.4
+    python -m src.evaluation.suggest_transfers --version v1 --free-transfers 3 --budget 100.4   # override
 """
 
 from __future__ import annotations
@@ -52,12 +52,25 @@ def find_latest_locked_squad(version: str) -> tuple[int, set[str]]:
     return gw, set(decision[LIVE_NAME_COLUMN])
 
 
-def load_current_squad(version: str) -> tuple[int, set[str], float, str]:
-    """Returns (latest_locked_gameweek, squad_names, total_budget, source_description).
+def snapshot_money(snap: pd.DataFrame) -> tuple[float, dict[str, float] | None]:
+    """Returns (budget, sell_prices) from a synced squad. Syncs made before
+    sell prices were stored return None, which means market prices."""
+    budget = SQUAD_BUDGET
+    if "budget_total" in snap.columns and pd.notna(snap["budget_total"].iloc[0]):
+        budget = float(snap["budget_total"].iloc[0])
+    if "sell_price" not in snap.columns:
+        return budget, None
+    return budget, dict(zip(snap[LIVE_NAME_COLUMN], snap["sell_price"].astype(float)))
+
+
+def load_current_squad(version: str) -> tuple[int, set[str], float, dict[str, float] | None, str]:
+    """Returns (latest_locked_gameweek, squad_names, total_budget, sell_prices, source_description).
 
     Uses the synced account squad only if it is newer than the latest lock,
     so a stale sync can never silently override a more recent locked decision.
     A version with no locks yet (e.g. a shadow model) uses the synced squad.
+    If the lock is newer but holds the same 15 players, the sync's budget still
+    applies; otherwise the budget is unknown and a flat 100.0 is assumed.
     """
     try:
         gw, locked_names = find_latest_locked_squad(version)
@@ -65,12 +78,10 @@ def load_current_squad(version: str) -> tuple[int, set[str], float, str]:
         if not SNAPSHOT_PATH.exists():
             raise
         snap = pd.read_csv(SNAPSHOT_PATH)
-        budget = SQUAD_BUDGET
-        if "budget_total" in snap.columns and pd.notna(snap["budget_total"].iloc[0]):
-            budget = float(snap["budget_total"].iloc[0])
+        budget, sell_prices = snapshot_money(snap)
         snap_ts = pd.to_datetime(snap["synced_at_utc"].iloc[0], utc=True)
         source = f"your synced account squad (synced {snap_ts:%Y-%m-%d %H:%M} UTC; no {version} locks yet)"
-        return 0, set(snap[LIVE_NAME_COLUMN]), budget, source
+        return 0, set(snap[LIVE_NAME_COLUMN]), budget, sell_prices, source
 
     locked_path = DECISIONS_DIR / f"gw{gw}_decision_{version}.csv"
     locked_ts = pd.to_datetime(pd.read_csv(locked_path)["decision_timestamp_utc"].iloc[0], utc=True)
@@ -78,14 +89,15 @@ def load_current_squad(version: str) -> tuple[int, set[str], float, str]:
     if SNAPSHOT_PATH.exists():
         snap = pd.read_csv(SNAPSHOT_PATH)
         snap_ts = pd.to_datetime(snap["synced_at_utc"].iloc[0], utc=True)
+        budget, sell_prices = snapshot_money(snap)
         if snap_ts > locked_ts:
-            budget = SQUAD_BUDGET
-            if "budget_total" in snap.columns and pd.notna(snap["budget_total"].iloc[0]):
-                budget = float(snap["budget_total"].iloc[0])
             source = f"your synced account squad (synced {snap_ts:%Y-%m-%d %H:%M} UTC)"
-            return gw, set(snap[LIVE_NAME_COLUMN]), budget, source
+            return gw, set(snap[LIVE_NAME_COLUMN]), budget, sell_prices, source
+        if set(snap[LIVE_NAME_COLUMN]) == locked_names:
+            return gw, locked_names, budget, sell_prices, f"the locked GW{gw} decision (budget from your last sync)"
 
-    return gw, locked_names, SQUAD_BUDGET, f"the locked GW{gw} decision"
+    logger.warning("Budget unknown, assuming £%.1fm. Run sync_squad --bank first.", SQUAD_BUDGET)
+    return gw, locked_names, SQUAD_BUDGET, None, f"the locked GW{gw} decision"
 
 
 def next_gameweek_from_calendar() -> int | None:
@@ -129,13 +141,14 @@ def plan_text(old_names: set[str], squad: pd.DataFrame) -> str:
     return f"sell {', '.join(outs)}; buy {', '.join(ins)}" if outs else "no transfer"
 
 
-def print_decision_check(predictions, old_names, free_transfers, budget, best_squad, best_hits) -> None:
+def print_decision_check(predictions, old_names, free_transfers, budget, best_squad, best_hits, sell_prices=None) -> None:
     """Display only: shows how close the suggestion was to the alternatives,
     and whether any hit pays off for the starting XI. It never changes the
     suggestion itself."""
     def solve(**kwargs):
         return select_squad_with_transfers(
-            predictions, old_names, free_transfers, name_col="name", budget=budget, **kwargs
+            predictions, old_names, free_transfers, name_col="name", budget=budget,
+            sell_prices=sell_prices, **kwargs
         )
 
     old_squad = predictions[predictions["name"].isin(old_names)]
@@ -192,13 +205,13 @@ def print_playing_time_warnings(predictions: pd.DataFrame, players_in: set[str])
 
 def suggest(version: str, free_transfers: int, current_gameweek: int | None, budget_override: float | None) -> None:
     if current_gameweek is None:
-        current_gameweek, old_squad_names, budget, source = load_current_squad(version)
+        current_gameweek, old_squad_names, budget, sell_prices, source = load_current_squad(version)
     else:
         path = DECISIONS_DIR / f"gw{current_gameweek}_decision_{version}.csv"
         if not path.exists():
             raise FileNotFoundError(f"{path} not found.")
         old_squad_names = set(pd.read_csv(path)[LIVE_NAME_COLUMN])
-        budget = SQUAD_BUDGET
+        budget, sell_prices = SQUAD_BUDGET, None
         source = f"the locked GW{current_gameweek} decision"
 
     if budget_override is not None:
@@ -208,6 +221,7 @@ def suggest(version: str, free_transfers: int, current_gameweek: int | None, bud
 
     new_squad, transfers_made, hits_taken = select_squad_with_transfers(
         predictions, old_squad_names, free_transfers, name_col="name", budget=budget,
+        sell_prices=sell_prices,
     )
 
     new_names = set(new_squad["name"])
@@ -219,6 +233,9 @@ def suggest(version: str, free_transfers: int, current_gameweek: int | None, bud
     print(f"{'='*70}")
     print(f"Starting from: {source}")
     print(f"Total budget assumed: £{budget:.1f}m  |  Free transfers: {free_transfers}")
+    if sell_prices:
+        cost = sum(sell_prices.get(r.name, r.now_cost) for r in new_squad.itertuples(index=False))
+        print(f"Money left in the bank after this plan: £{max(budget - cost, 0):.1f}m")
     print(f"Suggested transfers: {transfers_made}  |  Hits: {hits_taken}"
           f"  ({'-' + str(hits_taken * 4) + ' points' if hits_taken else 'no cost'})")
 
@@ -244,7 +261,7 @@ def suggest(version: str, free_transfers: int, current_gameweek: int | None, bud
                 print(f"{o:<20}{i:<20}  ({out_xpts:.2f} -> {in_xpts:.2f})")
 
         print_playing_time_warnings(predictions, players_in)
-        print_decision_check(predictions, old_squad_names, free_transfers, budget, new_squad, hits_taken)
+        print_decision_check(predictions, old_squad_names, free_transfers, budget, new_squad, hits_taken, sell_prices)
 
     print(f"{'='*70}\n")
 
@@ -263,7 +280,7 @@ def main() -> None:
     parser.add_argument("--free-transfers", type=int, required=True)
     parser.add_argument("--current-gameweek", type=int, default=None)
     parser.add_argument("--budget", type=float, default=None,
-                         help="Total budget (squad value + in the bank). Overrides the synced value.")
+                         help="Total budget (squad sell value + in the bank). Overrides the synced value.")
     args = parser.parse_args()
     suggest(args.version, args.free_transfers, args.current_gameweek, args.budget)
 

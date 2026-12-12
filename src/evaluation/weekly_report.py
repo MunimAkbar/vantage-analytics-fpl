@@ -70,10 +70,11 @@ def run(completed_gameweek: int, version: str, free_transfers: int) -> None:
         print("Run the predict step for next week's gameweek first, then re-run this report.")
         return
 
-    _, old_squad_names, budget, source = load_current_squad(version)
+    _, old_squad_names, budget, sell_prices, source = load_current_squad(version)
     print(f"(Starting from {source}; budget £{budget:.1f}m)")
     new_squad, transfers_made, hits_taken = select_squad_with_transfers(
         predictions, old_squad_names, free_transfers, name_col="name", budget=budget,
+        sell_prices=sell_prices,
     )
 
     ranked = new_squad.sort_values("xPts", ascending=False)

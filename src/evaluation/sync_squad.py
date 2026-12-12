@@ -9,12 +9,16 @@ file, and it is not a "before the deadline" record. suggest_transfers uses it
 only while it is newer than your latest locked decision.
 
 Input: a plain text file (default: data/processed/account_squad.txt),
-one player per line:   name[, price[, club]]
+one player per line:   name[, sell price[, club]]
 Use plain ASCII spellings. Names match accent-insensitively. Price and club
-are optional and only used to tell apart players who share a surname.
+also tell apart players who share a surname.
+
+The transfer budget is worked out from the sell prices plus --bank, so keep
+the sell prices up to date with the app. A player without a price counts at
+the current market price.
 
 Usage:
-    python -m src.evaluation.sync_squad --budget 100.4
+    python -m src.evaluation.sync_squad --bank 4.8
 """
 
 from __future__ import annotations
@@ -111,7 +115,7 @@ def validate_squad(squad: pd.DataFrame) -> list[str]:
     return problems
 
 
-def sync(input_path: Path, budget: float | None) -> None:
+def sync(input_path: Path, bank: float) -> None:
     players = pd.read_csv(DATA_PROCESSED_DIR / "players.csv")
     players["_norm"] = players["web_name"].map(normalize)
 
@@ -138,8 +142,15 @@ def sync(input_path: Path, budget: float | None) -> None:
         raise SystemExit(1)
 
     out = squad[["id", "web_name", "team_name", "position", "now_cost"]].copy()
+    # You never sell for more than the market price, so a higher price in the
+    # file is out of date and is capped.
+    written = pd.Series([e["price"] for e in entries], index=out.index, dtype=float)
+    out["sell_price"] = written.fillna(out["now_cost"]).clip(upper=out["now_cost"])
+    sell_total = round(float(out["sell_price"].sum()), 1)
+    budget = round(sell_total + bank, 1)
     out["synced_at_utc"] = datetime.now(timezone.utc).isoformat()
-    out["budget_total"] = budget if budget is not None else float("nan")
+    out["bank"] = bank
+    out["budget_total"] = budget
     DECISIONS_DIR.mkdir(parents=True, exist_ok=True)
     out.to_csv(SNAPSHOT_PATH, index=False)
 
@@ -151,11 +162,13 @@ def sync(input_path: Path, budget: float | None) -> None:
         names = ", ".join(f"{r.web_name} (£{r.now_cost:.1f}m)" for r in group.itertuples())
         print(f"  {position}: {names}")
     print(f"\n  Squad value at current prices: £{squad['now_cost'].sum():.1f}m")
-    if budget is None:
-        print("  ⚠ No --budget given — suggestions will assume £100.0m total, which may be wrong.")
-        print("    Budget = squad value + 'in the bank', both from the app's Transfers page.")
-    else:
-        print(f"  Total budget recorded: £{budget:.1f}m")
+    print(f"  Transfer budget: £{sell_total:.1f}m sell value + £{bank:.1f}m in the bank = £{budget:.1f}m")
+    print("  Check the sell value against the app. If it differs, update the prices in account_squad.txt.")
+    lowered = out[written > out["now_cost"] + 1e-6]
+    if not lowered.empty:
+        print(f"  Price in the file is above the market price, so the market price was used: {', '.join(lowered['web_name'])}")
+    if written.isna().any():
+        print(f"  No price in the file, so the market price was used: {', '.join(out[written.isna()]['web_name'])}")
 
     flagged = squad[(squad.get("status", "a") != "a") | squad.get("news", pd.Series("", index=squad.index)).fillna("").ne("")]
     if not flagged.empty:
@@ -181,10 +194,10 @@ def sync(input_path: Path, budget: float | None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sync your real FPL account squad into the system.")
     parser.add_argument("--file", type=Path, default=DEFAULT_INPUT)
-    parser.add_argument("--budget", type=float, default=None,
-                         help="Total budget = squad value + in the bank (from the app's Transfers page).")
+    parser.add_argument("--bank", type=float, required=True,
+                         help="Money 'in the bank' from the app's Transfers page, e.g. 4.8.")
     args = parser.parse_args()
-    sync(args.file, args.budget)
+    sync(args.file, args.bank)
 
 
 if __name__ == "__main__":
