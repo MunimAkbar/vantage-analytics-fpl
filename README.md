@@ -4,7 +4,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (5 Dec 2026):** **GW14 locked** before the deadline (V1); this week the account plays V3's pre-deadline pick. **AI vs human since the first clean lock (GW11): AI 156, human 129 (AI ahead 2 weeks to 1).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (13 Dec 2026):** GW14 is complete; **GW15 was not locked** (the deadline was missed). **AI vs human, GW11 to GW14: AI 202, human 179 (2 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
@@ -78,7 +78,7 @@ The system operates as an end-to-end modular pipeline. Each module in [`src/`](s
 - [x] **Phase 3: Expected Points (xP) Prediction Models**
   - **V1 (Baseline Physics Engine):** Direct FPL scoring rule modeling driven by $P(\text{start})$, expected goals ($xG$), expected assists ($xA$), clean sheet probability, and expected bonus proxies.
   - **V2 (Ridge Machine Learning Model):** Trained on multi-season rolling historical features with season-based walk-forward validation (Train on seasons 2020-23, Validate on 2023-24, Test on 2024-25). **Validation MAE: 1.023, Test MAE: 1.061** (vs. 1.503 naive baseline).
-  - **V3 (experimental, shadow only):** V1 plus this week's opponent. V1 scores goals and assists without looking at the opponent. This season's data shows a player's xG+xA per 90 is about 14% above his own average against easy opponents (FDR 2) and 36% below it against the hardest (FDR 5). V3 fits that effect each week from finished matches only. It is not backtested yet: it records its own pick before every deadline ([`shadow_pick.py`](src/evaluation/shadow_pick.py)), and the live comparison with V1 will decide whether it is better. V1 keeps running the real account, so the scoreboard keeps its meaning.
+  - **V3 (experimental, shadow only):** V1 plus this week's opponent. V1 scores goals and assists without looking at the opponent. This season's data shows a player's xG+xA per 90 is about 14% above his own average against easy opponents (FDR 2) and 36% below it against the hardest (FDR 5). V3 fits that effect each week from finished matches only. It now also counts missed matches and no longer trusts tiny samples (12 Dec). In a walk-forward test on GW11–14 ([`backtest_v3.py`](src/evaluation/backtest_v3.py)) its average error was 1.070 against 1.315 for V1, mostly from judging better who will play; its top-30 picks scored slightly less than V1's. Four weeks is a small sample. It records its own pick before every deadline ([`shadow_pick.py`](src/evaluation/shadow_pick.py)), and the live comparison with V1 will decide whether it is better. V1 keeps running the real account, so the scoreboard keeps its meaning.
 - [x] **Phase 4: Squad & Lineup Optimization** — Integer Linear Programming (ILP) solvers using `PuLP`:
   - **15-Player Squad Solver:** Selects 2 GK, 5 DEF, 5 MID, 3 FWD under budget ($\le £100.0\text{M}$) and max 3 players per club.
   - **Starting XI & Captain Solver:** Chooses optimal legal tactical formation (1 GK, 3–5 DEF, 3–5 MID, 1–3 FWD), assigns Captain ($2\times$) & Vice-Captain, and orders the bench.
@@ -89,7 +89,7 @@ The system operates as an end-to-end modular pipeline. Each module in [`src/`](s
 
 ---
 
-## 📈 Live Season Record (up to GW14)
+## 📈 Live Season Record (up to GW15)
 
 A locked decision is written to disk *before* the gameweek deadline and is never edited afterwards. Weeks without a lock are listed too, with the reason. Predicted points are the starting XI plus the captain's double.
 
@@ -98,27 +98,31 @@ A locked decision is written to disk *before* the gameweek deadline and is never
 | **GW3** | V1 | ✅ Locked & reviewed | 92.03 | 56 | Captain Fernandes and VC Mbeumo both flopped. Showed V1 over-extrapolating recent form. |
 | **GW4** | V1 | ✅ Locked & reviewed | 75.26 | 52 | Same captain and VC flopped again. |
 | **GW4** | V2 | ✅ Locked & reviewed | 42.89 | 42 | First V2 lock. Captain Hinshelwood, VC Mundle. Closest prediction so far. |
-| **GW5** | — | Not locked | — | — | International break. |
-| **GW6** | V1 | 🔒 Locked | 69.34 | — | The real account differed from the lock in 5 players, so not a clean AI week. |
-| **GW7–9** | — | Not locked | — | ~50 (GW9) | The account played the synced squad without new locks. |
+| **GW5** | — | Not locked | — | 52 | International break. The account kept its GW4 team. |
+| **GW6** | V1 | ⚠️ Locked late | 69.34 | — | **Not a valid prediction:** saved at 13:29 UTC, after the 10:00 UTC deadline. The real account also differed in 5 players; it scored 59. |
+| **GW7–9** | — | Not locked | — | 64, 38, 58 | The account played the synced squad without new locks. GW7 is after a −4 hit. |
 | **GW10** | V1 (advised) | Not locked | — | 70 | The lock was never confirmed. The 3 suggested transfers and the suggested captain (Barry) were played. AI-advised, not a locked AI decision. |
-| **GW11** | V1 | ✅ Locked & reviewed | 59.82 | 39 | Suspended Thiago → Evanilson (1 free transfer, no hit). Captain Barry scored 2; Haaland, Gibbs-White and Rushworth also scored 2 each. Best: Tavernier 8. A low-scoring week overall: the human team scored 44. |
+| **GW11** | V1 | ✅ Locked & reviewed | 59.82 | 39 | Suspended Thiago → Evanilson (1 free transfer, no hit). Captain Barry scored 2; Haaland, Gibbs-White and Rushworth also scored 2 each. Best: Tavernier 8. A low-scoring week overall: the human team scored 46. |
 | **GW12** | V1 | ✅ Locked & reviewed | 62.56 | 70 | Mbeumo → Barcola (1 free transfer, no hit). Captain Tavernier scored 10, Gibbs-White 13, Haaland 9. Barcola scored 2. The human team scored 43. |
 | **GW13** | V1 | ✅ Locked & reviewed | 60.45 (before −4) | 51 − 4 = **47** | Midweek round. Bogle (suspended) → Pau and E.Le Fée (injured) → Groß, one −4 hit; Pau scored 1, Groß 3, so the hit didn't pay. Captain Tavernier played 28 minutes and scored 1. Best: Verbruggen 10. The human team scored 42. |
-| **GW14** | V1 lock / **V3 played** | 🔒 Locked | 58.88 (V1) · 64.75 (V3) | *pending* | **V1 lock:** no transfer, captain Groß, VC De Cuyper. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **The account played V3's pre-deadline shadow pick instead:** Barcola → Barnes, captain Barnes, VC Groß. Not a clean V1 week; both picks are scored on the same results. |
+| **GW14** | V1 lock / **V3 played** | ✅ Locked & reviewed | 58.88 (V1) · 64.75 (V3) | 44 (V1) · **46** (V3, played) | **V1 lock:** no transfer, captain Groß, VC De Cuyper. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **The account played V3's pre-deadline shadow pick instead:** Barcola → Barnes, captain Barnes, VC Groß. Not a clean V1 week; both picks are scored on the same results. The human team scored 48. |
+| **GW15** | — | Not locked | — | *pending* | The deadline passed before the lock was confirmed. The account kept its GW14 team: no transfer, captain Barnes, VC Groß. |
 
 ### 🆚 AI vs Human
 
-Counted from GW11, the first week where the AI's lock and the real account matched. Weekly scores are in [`data/records/human_vs_ai.csv`](data/records/human_vs_ai.csv).
+Counted from GW11, when weekly locking began. GW14 counts the account's score, which came from V3's pick. Weekly scores are in [`data/records/human_vs_ai.csv`](data/records/human_vs_ai.csv).
 
 | GW | AI | Human | Margin |
 | :--- | :---: | :---: | :---: |
-| 11 | 39 | 44 | Human +5 |
+| 11 | 39 | 46 | Human +7 |
 | 12 | 70 | 43 | AI +27 |
 | 13 | 47 | 42 | AI +5 |
-| **Total** | **156** | **129** | **AI +27** |
+| 14 | 46 | 48 | Human +2 |
+| **Total** | **202** | **179** | **AI +23** |
 
-AI points are the app total after transfer hits.
+All scores are after transfer hits. The human GW11 score was first recorded as 44 and corrected to 46 on 13 Dec, after a check against the FPL API.
+
+The AI account was created in GW4. From GW4 to GW14, including weeks without a lock, it has 595 points to the human team's 538.
 
 Records the experiment needs to keep are copied to [`data/records/`](data/records).
 
