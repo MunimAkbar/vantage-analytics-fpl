@@ -1,9 +1,9 @@
 # Vantage Analytics: context for Claude Code
 
 Read this whole file before doing anything. It covers the project's history,
-its rules, its current state, and what to do next. Last updated 5 Dec 2026,
-after GW14 was locked (deadline Sat 5 Dec 11:00 UTC), 2026-27 season.
-GW15 deadline: Sat 12 Dec 13:30 UTC (18:30 Pakistan time).
+its rules, its current state, and what to do next. Last updated 13 Dec 2026,
+during GW15 (not locked), 2026-27 season.
+GW16 deadline: Sat 19 Dec 11:00 UTC (16:00 Pakistan time).
 
 Repo: https://github.com/MunimAkbar/vantage-analytics-fpl (public)
 The owner works on Windows, in PowerShell, with a Python venv, at
@@ -105,8 +105,13 @@ Two data gotchas already handled:
   for this week's opponent, fitted at run time from `player_history.csv`
   (finished matches only, so no leakage; first fit 1.427 - 0.140 × FDR,
   clamped to 0.6-1.4), and (b) clean-sheet odds from this week's fixture
-  instead of the 5-game average. It has **not** been backtested; the live
-  shadow comparison decides whether it beats V1. It never drives the account.
+  instead of the 5-game average. Rewritten 12 Dec, after the
+  GW15 shadow pick: it also counts missed matches, uses injury flags and
+  shrinks small samples. `backtest_v3.py`, GW11-14: MAE 1.070 vs V1's 1.315,
+  mostly from judging who plays; among players who played it is no better, and
+  its top-30 picks scored slightly less. Settings were chosen on GW4-10. Four
+  weeks is a small sample, so the live shadow comparison still decides. The
+  account played its pick once, in GW14, by the owner's choice.
 
 ## 5. The weekly tools and the routine
 
@@ -181,16 +186,17 @@ The routine, the day before a deadline:
 
 | GW | What happened |
 |---|---|
-| 3 | V1 locked. Predicted 92.03, actual 56. Captain and VC (Fernandes, Mbeumo) flopped. |
-| 4 | V1 and V2 locked. V1 predicted 75.26, actual 52. The same two players flopped again. |
-| 5 | Nothing locked (international break). |
-| 6 | V1 locked, but the real account differed in 5 players. Not a clean AI week. |
-| 7-9 | Nothing locked. The account played the synced squad. GW9 scored about 50. |
+| 3 | V1 locked, but no account played it (the AI account starts in GW4). Predicted 92.03, actual 56. Captain and VC (Fernandes, Mbeumo) flopped. |
+| 4 | V1 and V2 locked. V1 predicted 75.26, actual 52. The same two players flopped again. The account matched the V1 lock exactly. |
+| 5 | Nothing locked (international break). The account kept its GW4 team and scored 52. |
+| 6 | **Not a valid lock:** saved 10 Oct 13:29 UTC, after the 10:00 UTC deadline (found 13 Dec). The real account also differed in 5 players. It scored 59. |
+| 7-9 | Nothing locked. The account played the synced squad. Scores: 64 (after a -4 hit), 38, 58. |
 | 10 | Not locked: the LOCK prompt was never confirmed. The owner made the 3 suggested transfers (Van Hecke, Tavernier, Gibbs-White in for Mitchell, Lewis-Potter, Gross) and played the suggested captain (Barry, 32 points). The real account scored 70. Treat it as AI-advised, not a locked AI decision. |
-| 11 | V1 locked 20 Nov 18:29 UTC, about 16.5h before the deadline. Transfer: Thiago (suspended until 5 Dec) out, Evanilson in, 1 FT, no hit. Captain Barry, VC Evanilson, 3-4-3. Predicted 59.82 (XI + captain). The lock matches the real account squad. Budget 100.4, bank 3.6 after the transfer. **Actual 39** (review: Tavernier 8 best; Barry (C), Haaland, Gibbs-White, Rushworth 2 each). Human team scored 44. |
+| 11 | V1 locked 20 Nov 18:29 UTC, about 16.5h before the deadline. Transfer: Thiago (suspended until 5 Dec) out, Evanilson in, 1 FT, no hit. Captain Barry, VC Evanilson, 3-4-3. Predicted 59.82 (XI + captain). The lock matches the real account squad. Budget 100.4, bank 3.6 after the transfer. **Actual 39** (review: Tavernier 8 best; Barry (C), Haaland, Gibbs-White, Rushworth 2 each). Human team scored 46 (recorded as 44 until 13 Dec). |
 | 12 | V1 locked 27 Nov 18:05 UTC, only 25 min before the deadline (the routine was started late). Transfer: Mbeumo out, Barcola (Liverpool, 8.1) in, 1 FT, no hit. Captain Tavernier, VC Evanilson, 3-4-3. Predicted 62.56. Davis on the bench with a calf knock (75%). The lock matches the real account squad. Budget 100.4. **Actual 70** (Gibbs-White 13, Tavernier (C) 10, Haaland 9; Barcola 2). Human team scored 43. |
 | 13 | Midweek round. V1 locked 1 Dec 18:18 UTC, only 12 min before the deadline (the routine was started late again). Transfers as the AI suggested: Bogle (suspended until 5 Dec) out, Pau (Aston Villa, 4.4) in; E.Le Fée (knee, back 13 Dec) out, Groß (Brighton, 6.4) in; one -4 hit. The owner followed both, although the hit was marginal: V1 ignores autosubs, so Pau's real gain over a bench defender was about 1.6 xPts. Captain Tavernier, VC Gibbs-White, 3-4-3. Predicted 60.45 before the hit. The lock matches the real account squad. **Actual 51 before the hit, 47 after** (all starters played, so no autosubs; Verbruggen 10; captain Tavernier 1 in 28 min; Pau 1, Groß 3, so the hit didn't pay). Human team scored 42 (no hit). |
-| 14 | V1 locked 5 Dec 10:34 UTC, 26 min before the deadline. The AI suggested Tavernier → Barnes, but the lock was made from the pre-transfer squad and the owner didn't make the transfer, so the account matches the lock: no transfer. Captain Groß, VC De Cuyper, Tavernier on the bench. Predicted 58.88. The owner questioned selling Tavernier rather than Rogers; the suggestion was a 0.18 xPts near-tie, decided by V1 ignoring the opponent. This led to the close-call check, the hit check, V3 and `shadow_pick`. V3 shadow pick: Barcola → Barnes, captain Barnes, predicted 64.75. **Just before the deadline (15:5x Pakistan time) the owner switched the account to the V3 shadow pick:** Barcola → Barnes, captain Barnes, VC Groß. `account_squad.txt` was updated and re-synced at 10:59 UTC. So GW14 is **not a clean V1 week**: the V1 lock stays as the record of V1's decision, the account played V3, and `shadow_review` scores both. In `human_vs_ai.csv` it is `clean_ai_lock = no`. |
+| 14 | V1 locked 5 Dec 10:34 UTC, 26 min before the deadline. The AI suggested Tavernier → Barnes, but the lock was made from the pre-transfer squad and the owner didn't make the transfer, so the account matches the lock: no transfer. Captain Groß, VC De Cuyper, Tavernier on the bench. Predicted 58.88. The owner questioned selling Tavernier rather than Rogers; the suggestion was a 0.18 xPts near-tie, decided by V1 ignoring the opponent. This led to the close-call check, the hit check, V3 and `shadow_pick`. V3 shadow pick: Barcola → Barnes, captain Barnes, predicted 64.75. **Just before the deadline (15:5x Pakistan time) the owner switched the account to the V3 shadow pick:** Barcola → Barnes, captain Barnes, VC Groß. `account_squad.txt` was updated and re-synced at 10:59 UTC. So GW14 is **not a clean V1 week**: the V1 lock stays as the record of V1's decision, the account played V3, and `shadow_review` scores both. In `human_vs_ai.csv` it is `clean_ai_lock = no`. **Actual: V3 pick 46 (the account), V1 lock 44.** Human team scored 48. |
+| 15 | **Not locked:** the deadline passed before `LOCK` was confirmed. V1 suggested Van Hecke → Saliba; the owner rejected it because Saliba had played 1 of the last 14 matches and V1 ignores missed matches. The account made no transfer and kept its GW14 team (captain Barnes, VC Groß). The V3 shadow pick (first version) is saved. |
 
 Files in `data/processed/decisions/` as of 27 Nov: `current_squad.csv`
 (synced 27 Nov, includes Barcola); `gw11_review_v1`, `gw11_summary_v1`;
@@ -210,12 +216,15 @@ lock. Added 27 Nov: `gw11_review_v1.csv`, `gw11_summary_v1.csv`,
 
 Added 1 Dec: `gw12_review_v1.csv`, `gw12_summary_v1.csv`,
 `gw13_ai_transfer_suggestion.csv`, `gw13_decision_v1.csv`, and
-**`human_vs_ai.csv`**. The head-to-head starts at GW11, the first clean lock.
+**`human_vs_ai.csv`**. The head-to-head starts at GW11, when
+weekly locking began (the GW4 lock was clean too).
 Columns: `gameweek, ai_points, ai_hits, human_points, margin_ai_minus_human,
 clean_ai_lock, notes`. After each gameweek, fill in the row with the owner's
 numbers from the app. `ai_points` is the app total, which already includes
-hits. Running total after GW13: AI 156, human 129 (AI won GW12 and GW13,
-human won GW11). Added 5 Dec: `gw13_review_v1.csv`, `gw13_summary_v1.csv`.
+hits. Check both scores against the FPL API: the human GW11 score was wrong
+until 13 Dec. Running total after GW14: AI 202, human 179 (AI won GW12 and
+GW13, human won GW11 and GW14). From GW4, when the AI account started, to GW14:
+AI 595, human 538. Added 5 Dec: `gw13_review_v1.csv`, `gw13_summary_v1.csv`.
 
 Repo note: on 30 Nov the owner deleted and re-created the GitHub repo (same
 name) to clear a cached "Claude" contributor entry. The history (about 50
@@ -260,17 +269,12 @@ these changes. Code given in chat has sometimes not been saved to disk.
 
 ## 8. What to do next
 
-**First, the weekly routine.** GW14 is locked (5 Dec 10:34 UTC): no transfer,
-captain Groß, VC De Cuyper, Tavernier benched, predicted 58.88. The AI had
-suggested Tavernier → Barnes. The first V3 shadow pick was also recorded
-(Barcola → Barnes, captain Barnes, predicted 64.75), and **the account played
-V3's pick, not the V1 lock** (see section 6).
-GW13 is recorded (AI 47 net, human 42). After GW14, run
-`gameweek_review --gameweek 14` and `shadow_review --gameweek 14`, then
-decide with the owner which model the account follows from GW15. Rule 5 is
-about not changing V1's logic; switching the account to V3 is the owner's
-call, and should be recorded as such. Then run the routine for GW15
-(deadline Sat 12 Dec 13:30 UTC). Start it in the morning of deadline day.
+**First, the weekly routine.** GW14 is recorded (AI 46, human 48). GW15 was
+not locked. Once it finishes, record both teams' scores in `human_vs_ai.csv`
+with `clean_ai_lock = no`, and run `shadow_review` only if it can work without a
+V1 lock. Then run the routine for GW16 (deadline Sat 19 Dec 11:00 UTC), starting
+the evening before. The plan is for the account to follow V1, with the new V3
+as the shadow; switching is the owner's call and should be recorded.
 Nothing below should get in its way.
 
 **Content** (weekly shorts): a squad reveal before each deadline, using the
