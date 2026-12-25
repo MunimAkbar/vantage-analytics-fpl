@@ -1,0 +1,16 @@
+gameweek,model_version,made_at_utc,player_id,web_name,team_name,position,now_cost,predicted_xPts,squad_role,is_captain,is_vice_captain,transferred_in,hits
+17,v3,2026-12-25T17:47:07.087129+00:00,115,De Cuyper,Brighton,DEF,5.8,6.37,starting,False,True,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,534,Hume,Sunderland,DEF,4.1,5.04,starting,False,False,True,0
+17,v3,2026-12-25T17:47:07.087129+00:00,533,Mukiele,Sunderland,DEF,5.3,3.9,starting,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,34,Pau,Aston Villa,DEF,4.4,3.73,bench,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,305,Davis,Ipswich Town,DEF,3.9,2.78,bench,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,346,Calvert-Lewin,Leeds,FWD,6.5,6.09,starting,False,False,True,0
+17,v3,2026-12-25T17:47:07.087129+00:00,411,Haaland,Man City,FWD,15.9,5.98,starting,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,249,Barry,Everton,FWD,5.7,5.24,starting,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,109,Verbruggen,Brighton,GK,5.0,3.61,starting,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,110,Rushworth,Coventry City,GK,4.4,3.2,bench,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,426,B.Fernandes,Man Utd,MID,11.7,6.57,starting,True,False,True,0
+17,v3,2026-12-25T17:47:07.087129+00:00,124,Groß,Brighton,MID,6.4,5.71,starting,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,480,Gibbs-White,Nott'm Forest,MID,8.0,4.9,starting,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,453,Barnes,Newcastle,MID,6.6,4.64,starting,False,False,False,0
+17,v3,2026-12-25T17:47:07.087129+00:00,40,Rogers,Chelsea,MID,8.0,4.51,bench,False,False,False,0
