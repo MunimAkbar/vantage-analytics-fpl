@@ -4,7 +4,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (13 Dec 2026):** GW14 is complete; **GW15 was not locked** (the deadline was missed). **AI vs human, GW11 to GW14: AI 202, human 179 (2 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (25 Dec 2026):** GW16 is complete. **GW15 and GW16 were not locked**: the account kept its GW14 team both weeks. **AI vs human, GW11 to GW16: AI 337, human 293 (3 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
@@ -89,7 +89,7 @@ The system operates as an end-to-end modular pipeline. Each module in [`src/`](s
 
 ---
 
-## 📈 Live Season Record (up to GW15)
+## 📈 Live Season Record (up to GW16)
 
 A locked decision is written to disk *before* the gameweek deadline and is never edited afterwards. Weeks without a lock are listed too, with the reason. Predicted points are the starting XI plus the captain's double.
 
@@ -106,7 +106,8 @@ A locked decision is written to disk *before* the gameweek deadline and is never
 | **GW12** | V1 | ✅ Locked & reviewed | 62.56 | 70 | Mbeumo → Barcola (1 free transfer, no hit). Captain Tavernier scored 10, Gibbs-White 13, Haaland 9. Barcola scored 2. The human team scored 43. |
 | **GW13** | V1 | ✅ Locked & reviewed | 60.45 (before −4) | 51 − 4 = **47** | Midweek round. Bogle (suspended) → Pau and E.Le Fée (injured) → Groß, one −4 hit; Pau scored 1, Groß 3, so the hit didn't pay. Captain Tavernier played 28 minutes and scored 1. Best: Verbruggen 10. The human team scored 42. |
 | **GW14** | V1 lock / **V3 played** | ✅ Locked & reviewed | 58.88 (V1) · 64.75 (V3) | 44 (V1) · **46** (V3, played) | **V1 lock:** no transfer, captain Groß, VC De Cuyper. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **The account played V3's pre-deadline shadow pick instead:** Barcola → Barnes, captain Barnes, VC Groß. Not a clean V1 week; both picks are scored on the same results. The human team scored 48. |
-| **GW15** | — | Not locked | — | *pending* | The deadline passed before the lock was confirmed. The account kept its GW14 team: no transfer, captain Barnes, VC Groß. |
+| **GW15** | — | Not locked | — | 36 | The deadline passed before the lock was confirmed. V1 suggested Van Hecke → Saliba, who had played 1 of the last 14 matches; the owner rejected it. The account kept its GW14 team: no transfer, captain Barnes (3). Rogers scored 10 on the bench. The human team scored 45. |
+| **GW16** | — | Not locked | — | **99** | The weekly routine wasn't run, so there is no AI decision. The account kept the same team: captain Barnes scored 18 (36 doubled), De Cuyper 14, Haaland 13. The human team scored 69. |
 
 ### 🆚 AI vs Human
 
@@ -118,11 +119,13 @@ Counted from GW11, when weekly locking began. GW14 counts the account's score, w
 | 12 | 70 | 43 | AI +27 |
 | 13 | 47 | 42 | AI +5 |
 | 14 | 46 | 48 | Human +2 |
-| **Total** | **202** | **179** | **AI +23** |
+| 15 | 36 | 45 | Human +9 |
+| 16 | 99 | 69 | AI +30 |
+| **Total** | **337** | **293** | **AI +44** |
 
 All scores are after transfer hits. The human GW11 score was first recorded as 44 and corrected to 46 on 13 Dec, after a check against the FPL API.
 
-The AI account was created in GW4. From GW4 to GW14, including weeks without a lock, it has 595 points to the human team's 538.
+The AI account was created in GW4. From GW4 to GW16, including weeks without a lock, it has 730 points to the human team's 652. GW14 to GW16 were not clean V1 weeks: GW14 played V3's pick, and GW15 and GW16 had no lock.
 
 Records the experiment needs to keep are copied to [`data/records/`](data/records).
 
