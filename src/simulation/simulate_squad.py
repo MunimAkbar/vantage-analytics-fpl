@@ -41,6 +41,7 @@ from src.cleaning.utils import DATA_PROCESSED_DIR
 from src.evaluation.backtest_v3 import load_snapshot
 from src.evaluation.suggest_transfers import DECISIONS_DIR, SNAPSHOT_PATH
 from src.optimization.lineup_selector import assign_captaincy, select_starting_xi
+from src.simulation import team_priors
 from src.simulation.simulate_gameweek import NOT_PLAYED, Settings, run_gameweek, squad_points
 
 BLANK = 2   # a captain "blanks" at 2 points or fewer
@@ -119,7 +120,8 @@ def run(gameweek: int | None, n_sims: int, seed: int) -> None:
     if len(snapshots) < len(window):
         print(f"Playing chances calibrated on {len(snapshots)} of the last {len(window)} gameweeks "
               "(no snapshot saved before the others).")
-    sim = run_gameweek(players, features, past, fixtures, gw, n_sims=n_sims, seed=seed, snapshots=snapshots)
+    sim = run_gameweek(players, features, past, fixtures, gw, n_sims=n_sims, seed=seed, snapshots=snapshots,
+                       team_priors=team_priors.load_for_current_season())
 
     starters = team[team["role"] == "starting"]["id"].tolist()
     bench = bench_in_default_order(team)
