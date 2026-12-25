@@ -38,6 +38,7 @@ import pandas as pd
 from src.cleaning.utils import DATA_PROCESSED_DIR
 from src.evaluation.backtest_v3 import features_as_of, load_snapshot
 from src.models import xpts_v1, xpts_v3
+from src.simulation import team_priors
 from src.simulation.simulate_gameweek import NOT_PLAYED, Settings, run_gameweek, squad_points, team_matches
 
 API = "https://fantasy.premierleague.com/api"
@@ -57,6 +58,7 @@ def load_data():
 
 
 _SNAPSHOTS: dict = {}
+TEAM_PRIORS = team_priors.load_for_current_season()
 
 
 def snapshots_before(gw, deadlines, teams) -> dict:
@@ -164,7 +166,7 @@ def run(from_gw: int, to_gw: int, settings: Settings, n_sims: int, entries: list
             continue
         players, past, as_of, features = prep
         sim = run_gameweek(players, features, past, as_of, gw, settings, n_sims=n_sims, seed=gw,
-                           snapshots=snapshots_before(gw, deadlines, teams))
+                           snapshots=snapshots_before(gw, deadlines, teams), team_priors=TEAM_PRIORS)
         actual = history[history["gameweek_id"] == gw].groupby("player_id")["total_points"].sum()
         minutes = history[history["gameweek_id"] == gw].groupby("player_id")["minutes"].sum()
         known = np.isin(sim.player_ids, actual.index)
