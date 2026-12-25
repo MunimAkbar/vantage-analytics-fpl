@@ -162,12 +162,13 @@ Two data gotchas already handled:
   there is no lock. It prints each player's average and 80% range, the team
   total after automatic subs, captain options, bench orders, and a starting
   XI check (best XI and captain by simulated average). The simulator uses
-  V3's playing time and rates, team strength from past xG, and fits
-  everything on finished matches only. `backtest_simulation.py`
-  (settings chosen on GW4-10, tested on GW11-16): player MAE 1.07 vs V1
-  1.33 and V3 1.07; its ranges beat a last-8-scores baseline every week,
-  but the 80% range held only 76% of real scores, averages ran ~6% low, and
-  team-strength ratings are weak (goals correlation 0.23).
+  V3's playing time (calibrated against real past playing rates, see
+  section 7, item 14) and rates, team strength from past xG, and fits
+  everything on finished matches only. `backtest_simulation.py` (settings
+  chosen on GW4-10, tested on GW11-16): player MAE 1.11 vs V1 1.33 and V3
+  1.07; its ranges beat a last-8-scores baseline every week, and the 80%
+  range held 79% of real scores. Team-strength ratings are weak (goals
+  correlation 0.23).
 - `weekly_report.py` reviews the previous gameweek and prints next week's
   captain and transfers. It errors if the previous gameweek has no lock.
 - `transfer_selector.py` holds the shared transfer ILP used by the suggester,
@@ -278,9 +279,14 @@ Checked against the files on 20 Nov:
 12. V1 ignores the opponent for goals and assists (see section 4). V3 tests
     the fix.
 13. Done (5 Dec): `shadow_review.py` scores shadow picks.
-14. **Open:** the simulator gives regulars a 98-100% chance of playing, which
-    is overconfident and the main reason its ranges are too narrow. Fix it as
-    a new setting, chosen on GW4-10 and tested on GW11+.
+14. Done (25 Dec): the simulator gave regulars a 98-100% chance of playing.
+    Playing chances are now calibrated each gameweek against how often
+    similar players actually played in the last 6 gameweeks (flagged players
+    on their own map, ruled-out players stay at 0). GW11-16: 80% range held
+    78.6% (was 75.6%), players playing predicted 45.4% vs real 45.6%, MAE
+    1.11 (was 1.07; fringe players now get ~10% instead of 0%). Still open:
+    forwards' and goalkeepers' points per game run a little low, so averages
+    are ~2.5% under.
 15. **Open:** `shadow_review` scores only the V1 lock and the V3 shadow. When
     the account plays a third team (GW17, the simulator's XI), score it by hand
     or extend the review.
