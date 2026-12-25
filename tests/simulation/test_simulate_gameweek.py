@@ -145,6 +145,22 @@ class TeamStrengthTest(unittest.TestCase):
         self.assertAlmostEqual(r.defence[1], 0.25)
         self.assertAlmostEqual(r.goal_scale, 2 / 1.75)
 
+    def test_last_season_prior(self):
+        empty = pd.DataFrame(columns=["xg_h", "xg_a", "team_h", "team_a", "team_h_score", "team_a_score"])
+        priors = ({1: (1.5, 0.5), 2: (0.5, 1.5)}, 1.2)
+        # First gameweek: ratings come from last season only, regressed halfway.
+        r = fit_team_ratings(empty, [1, 2], 20.0, priors, prior_regression=0.5)
+        self.assertAlmostEqual(r.attack[1], 1.2 * 1.25)
+        self.assertAlmostEqual(r.defence[2], 1.2 * 1.25)
+        self.assertAlmostEqual(r.league_xg, 1.2)
+        # With matches, the prior counts as 20 matches against this season's.
+        fixtures = pd.DataFrame({"id": [1], "gameweek_id": [1], "team_h": [1], "team_a": [2],
+                                 "team_h_score": [0], "team_a_score": [0]})
+        history = pd.DataFrame({"gameweek_id": [1, 1], "opponent_team": [2, 1],
+                                "was_home": [True, False], "expected_goals": [1.0, 1.0]})
+        r = fit_team_ratings(team_matches(history, fixtures), [1, 2], 20.0, priors, prior_regression=1.0)
+        self.assertAlmostEqual(r.attack[1], (1.0 + 20 * 1.0 * 1.5) / 21)
+
 
 class PlayingCalibrationTest(unittest.TestCase):
     def samples(self):
