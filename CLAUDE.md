@@ -149,6 +149,16 @@ Two data gotchas already handled:
   `gw{N}_shadow_summary_v3.csv` to `data/processed/decisions/`. Tested on GW13
   with a copy of the V1 lock as the shadow: both rows came out identical and
   matched `gameweek_review` (actual 51, -4 hit, net 47).
+  Since 26 Dec it also scores the team the account **actually played**
+  ("Account (played)"), with `--account-entry ID` (the AI account's FPL entry
+  id, typed on the command line only, never saved in the repo). After the
+  deadline FPL publishes the picks, so it records the real XI, bench order,
+  captain, vice-captain and hits once to `data/records/gw{N}_account_team.csv`
+  (never overwritten; later runs read the file), says whether the played team
+  matches the lock or the shadow, and prints FPL's own total (with autosubs)
+  as a cross-check. Each team is optional (GW13 has no shadow); `--no-write`
+  prints without saving. Checked on GW14 (account 46 = V3 shadow, app 46) and
+  GW13 (51 / net 47 = V1 lock, app 51 / 47).
 - `lock_squad.py` picks XI, captain and vice-captain from the synced squad and
   V1 predictions, prints the plan, and locks only after the user types `LOCK`.
   Every run ends with a `GW{N} LOCKED` or `GW{N} NOT LOCKED` box, read back from
@@ -209,6 +219,11 @@ The routine, the day before a deadline:
    least an hour before the deadline. It only counts if the last lines say
    `LOCKED` (GW15 was missed this way).
 7. Set the same XI, captain and vice-captain in the app.
+
+After the gameweek: fetch with `--player-history`, clean, then run
+`shadow_review --gameweek N --account-entry ID` to score the V1 lock, the V3
+shadow and the team the account played, and fill in `human_vs_ai.csv` (check
+both scores against the FPL API).
 
 ## 6. The record so far
 
@@ -310,9 +325,9 @@ Checked against the files on 20 Nov:
     swung 0.79 to 0.97 in six weeks, mostly luck) and goalkeepers (low on
     GW4-10, high on GW11-16, so noise). Forwards' remaining goal gap is mostly
     GW11-16 having more xG (1.63 per team per match vs ~1.48 before).
-15. **Open:** `shadow_review` scores only the V1 lock and the V3 shadow. When
-    the account plays a third team (GW17, the simulator's XI), score it by hand
-    or extend the review.
+15. Done (26 Dec): `shadow_review --account-entry` scores the team the account
+    actually played (GW17: the simulator's XI) next to the V1 lock and the V3
+    shadow (see section 5).
 
 Before trusting anything above, check which files actually exist and contain
 these changes. Code given in chat has sometimes not been saved to disk.
