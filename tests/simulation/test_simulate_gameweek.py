@@ -16,7 +16,7 @@ from src.simulation.simulate_gameweek import (
 
 
 def flat_bonus_table(p_zero=1.0):
-    t = np.zeros((4, 2, 3, 3, 2, 4))
+    t = np.zeros((4, 2, 3, 3, 2, 3, 4))
     t[..., 0] = p_zero
     t[..., 3] = 1 - p_zero
     return t
@@ -24,7 +24,7 @@ def flat_bonus_table(p_zero=1.0):
 
 def inputs_frame(rows):
     base = dict(p60=1.0, psub=0.0, xg90=0.0, xa90=0.0, f60=1.0, fsub=0.3,
-                dc60=0.0, dcsub=0.0, yellow=0.0, saves90=0.0)
+                dc60=0.0, dcsub=0.0, yellow=0.0, saves90=0.0, goal_factor=1.0, assist_factor=1.0)
     return pd.DataFrame([{**base, **r} for r in rows])
 
 
