@@ -56,6 +56,17 @@ def load_data():
     return history, fixtures, teams, deadlines, done
 
 
+_SNAPSHOTS: dict = {}
+
+
+def snapshots_before(gw, deadlines, teams) -> dict:
+    """FPL snapshots saved before each earlier gameweek's deadline (cached)."""
+    for g in range(2, gw):
+        if g not in _SNAPSHOTS:
+            _SNAPSHOTS[g] = load_snapshot(g, deadlines, teams.set_index("team_id")["name"])
+    return {g: _SNAPSHOTS[g] for g in range(2, gw) if _SNAPSHOTS[g] is not None}
+
+
 def prepare(gw, history, fixtures, teams, deadlines):
     """Inputs exactly as they were before gw's deadline, or None if no
     snapshot was saved in time."""
@@ -148,13 +159,19 @@ def run(from_gw: int, to_gw: int, settings: Settings, n_sims: int, entries: list
             print(f"GW{gw}: no snapshot saved before its deadline, skipped")
             continue
         players, past, as_of, features = prep
-        sim = run_gameweek(players, features, past, as_of, gw, settings, n_sims=n_sims, seed=gw)
+        sim = run_gameweek(players, features, past, as_of, gw, settings, n_sims=n_sims, seed=gw,
+                           snapshots=snapshots_before(gw, deadlines, teams))
         actual = history[history["gameweek_id"] == gw].groupby("player_id")["total_points"].sum()
+        minutes = history[history["gameweek_id"] == gw].groupby("player_id")["minutes"].sum()
         known = np.isin(sim.player_ids, actual.index)
         sub = type(sim)(sim.player_ids[known], sim.positions[known], sim.points[:, known],
                         sim.state[:, known], sim.lambdas, sim.goals)
         y = actual.reindex(sub.player_ids)
         scores = player_scores(sub, y, recent_scores(past, sub.player_ids))
+        m = minutes.reindex(sub.player_ids).to_numpy()
+        scores.update(plays_pred=(sub.state > NOT_PLAYED).mean(0).mean(), plays_real=(m > 0).mean(),
+                      plays60_pred=(sub.state == 2).mean(0).mean(), plays60_real=(m >= 60).mean(),
+                      sure_starters=((sub.state > NOT_PLAYED).mean(0) >= 0.97).sum())
 
         coef = xpts_v3.fit_attack_multiplier(past, as_of)
         f = features.set_index("id").reindex(sub.player_ids).reset_index()
@@ -193,6 +210,10 @@ def report(per_gw, teams, squads):
     rel = pd.DataFrame([{"event": f"{t}+ points", "predicted": per_gw[f"P{t}+_pred"].mean(),
                          "real": per_gw[f"P{t}+_real"].mean(), "Brier_sim": per_gw[f"Brier{t}+_sim"].mean(),
                          "Brier_baseline": per_gw[f"Brier{t}+_base"].mean()} for t in THRESHOLDS])
+    print("\nPlaying: predicted vs real share of players (average per gameweek)")
+    print(f"  any minutes: predicted {per_gw['plays_pred'].mean():.1%}, real {per_gw['plays_real'].mean():.1%}")
+    print(f"  60+ minutes: predicted {per_gw['plays60_pred'].mean():.1%}, real {per_gw['plays60_real'].mean():.1%}")
+    print(f"  players given a 97%+ chance of playing: {per_gw['sure_starters'].mean():.0f} per gameweek")
     print("\nHow often players reach N points: predicted vs real (Brier: lower is better)")
     print(rel.round(3).to_string(index=False))
 
@@ -215,10 +236,11 @@ def report(per_gw, teams, squads):
 def grid(from_gw, to_gw, n_sims):
     """Tries the main settings on the tuning gameweeks; lower RPS is better."""
     rows = []
-    for minutes, rates, prior, disp in itertools.product(["v1", "v3"], ["v1", "v3"], [3.0, 6.0, 12.0], [0.0, 10.0]):
-        s = Settings(minutes_model=minutes, rates_model=rates, team_prior_matches=prior, match_dispersion=disp)
+    options = [(False, 0)] + [(True, w) for w in (3, 6, 12)]
+    for (calibrate, window), rates in itertools.product(options, ["v1", "v3"]):
+        s = Settings(rates_model=rates, playing_calibration=calibrate, calibration_window=window or 6)
         per_gw, teams, _ = run(from_gw, to_gw, s, n_sims, [], quiet=True)
-        rows.append({"minutes": minutes, "rates": rates, "team_prior": prior, "dispersion": disp,
+        rows.append({"calibration": f"{window} GWs" if calibrate else "off", "rates": rates,
                      "RPS": per_gw["RPS_sim"].mean(), "MAE": per_gw["MAE_sim"].mean(),
                      "in_80pct": per_gw["in_80pct_range"].mean()})
         print(rows[-1])
