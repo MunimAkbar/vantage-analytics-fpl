@@ -20,7 +20,8 @@ It prints:
 
 Backtest (python -m src.simulation.backtest_simulation): on GW11-16 the
 averages were as accurate as V3's and far better than V1's, but the 80%
-ranges held only ~76% of real scores, so read the ranges as a little narrow.
+ranges held ~79% of real scores (target 80%) once playing chances were
+calibrated (25 Dec); before that, 76%.
 
 Usage:
     python -m src.simulation.simulate_squad
@@ -37,9 +38,10 @@ import numpy as np
 import pandas as pd
 
 from src.cleaning.utils import DATA_PROCESSED_DIR
+from src.evaluation.backtest_v3 import load_snapshot
 from src.evaluation.suggest_transfers import DECISIONS_DIR, SNAPSHOT_PATH
 from src.optimization.lineup_selector import assign_captaincy, select_starting_xi
-from src.simulation.simulate_gameweek import NOT_PLAYED, run_gameweek, squad_points
+from src.simulation.simulate_gameweek import NOT_PLAYED, Settings, run_gameweek, squad_points
 
 BLANK = 2   # a captain "blanks" at 2 points or fewer
 
@@ -108,7 +110,16 @@ def run(gameweek: int | None, n_sims: int, seed: int) -> None:
 
     team, source = load_team(gw, preds)
     past = history[history["gameweek_id"] < gw]
-    sim = run_gameweek(players, features, past, fixtures, gw, n_sims=n_sims, seed=seed)
+    # Saved FPL snapshots from before recent deadlines, for the playing-chance calibration.
+    deadlines = pd.to_datetime(pd.read_csv(DATA_PROCESSED_DIR / "gameweeks.csv")
+                               .set_index("gameweek_id")["deadline_time"], utc=True)
+    team_names = pd.read_csv(DATA_PROCESSED_DIR / "teams.csv").set_index("team_id")["name"]
+    window = range(max(2, gw - Settings().calibration_window), gw)
+    snapshots = {g: s for g in window if (s := load_snapshot(g, deadlines, team_names)) is not None}
+    if len(snapshots) < len(window):
+        print(f"Playing chances calibrated on {len(snapshots)} of the last {len(window)} gameweeks "
+              "(no snapshot saved before the others).")
+    sim = run_gameweek(players, features, past, fixtures, gw, n_sims=n_sims, seed=seed, snapshots=snapshots)
 
     starters = team[team["role"] == "starting"]["id"].tolist()
     bench = bench_in_default_order(team)
@@ -142,7 +153,7 @@ def run(gameweek: int | None, n_sims: int, seed: int) -> None:
     total = squad_points(sim, starters, bench, captain, vice)
     print(f"\nTEAM TOTAL (XI + captain, automatic subs, before hits)")
     print(f"  average {total.mean():.1f} | 80% range {fmt_range(total)} | median {np.median(total):.0f}")
-    print("  The backtest found these ranges a little narrow (76% held the real score, not 80%).")
+    print("  In the backtest, 79% of real scores fell inside this kind of 80% range.")
 
     # Captain options: the 5 starters with the highest simulated average, plus the current captain.
     avg = {pid: sim.points[:, sim.column(pid)].mean() for pid in starters}
