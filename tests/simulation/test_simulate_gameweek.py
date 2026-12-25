@@ -10,7 +10,8 @@ import pandas as pd
 
 from src.simulation.simulate_gameweek import (
     NOT_PLAYED, PLAYED_60, SUB, Settings, Simulation, _draw_categorical,
-    fit_team_ratings, simulate, squad_points, team_matches,
+    apply_playing_calibration, fit_playing_calibration, fit_team_ratings,
+    simulate, squad_points, team_matches,
 )
 
 
@@ -143,6 +144,32 @@ class TeamStrengthTest(unittest.TestCase):
         self.assertAlmostEqual(r.attack[1], 1.5)
         self.assertAlmostEqual(r.defence[1], 0.25)
         self.assertAlmostEqual(r.goal_scale, 2 / 1.75)
+
+
+class PlayingCalibrationTest(unittest.TestCase):
+    def samples(self):
+        rng = np.random.default_rng(0)
+        n = 4000
+        raw = rng.choice([0.0, 0.5, 1.0], n)
+        real = np.select([raw == 0, raw == 0.5], [0.1, 0.6], 0.9)   # true rates
+        played = rng.random(n) < real
+        avail = np.where(rng.random(n) < 0.1, 0.5, 1.0)
+        return pd.DataFrame({"raw60": raw, "rawany": raw, "avail": avail,
+                             "minutes": np.where(played, 90, 0)})
+
+    def test_maps_raw_shares_to_real_rates(self):
+        cal = fit_playing_calibration(self.samples())
+        p60, pany = apply_playing_calibration(cal, [0.0, 0.5, 1.0], [0.0, 0.5, 1.0], [1.0, 1.0, 1.0])
+        np.testing.assert_allclose(pany, [0.1, 0.6, 0.9], atol=0.04)
+        self.assertTrue((pany >= p60).all())
+
+    def test_ruled_out_players_stay_at_zero(self):
+        cal = fit_playing_calibration(self.samples())
+        p60, pany = apply_playing_calibration(cal, [1.0], [1.0], [0.0])
+        self.assertEqual(pany[0], 0.0)
+
+    def test_too_few_samples_gives_no_calibration(self):
+        self.assertIsNone(fit_playing_calibration(self.samples().head(100)))
 
 
 if __name__ == "__main__":
