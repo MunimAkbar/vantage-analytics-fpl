@@ -38,7 +38,7 @@ import pandas as pd
 from src.cleaning.utils import DATA_PROCESSED_DIR
 from src.evaluation.backtest_v3 import features_as_of, load_snapshot
 from src.models import xpts_v1, xpts_v3
-from src.simulation.simulate_gameweek import NOT_PLAYED, Settings, run_gameweek, squad_points
+from src.simulation.simulate_gameweek import NOT_PLAYED, Settings, run_gameweek, squad_points, team_matches
 
 API = "https://fantasy.premierleague.com/api"
 RPS_RANGE = range(-3, 31)
@@ -116,13 +116,17 @@ def recent_scores(history: pd.DataFrame, ids: np.ndarray) -> np.ndarray:
     return np.array([(groups.get(i, []) + [0] * BASELINE_WINDOW)[:BASELINE_WINDOW] for i in ids], dtype=float)
 
 
-def team_scores(sim, fixtures_gw: pd.DataFrame) -> list[dict]:
+def team_scores(sim, fixtures_gw: pd.DataFrame, history_gw: pd.DataFrame) -> list[dict]:
+    """Per team per match: simulated vs real goals, xG and clean sheet."""
+    xg = team_matches(history_gw, fixtures_gw).set_index("id")[["xg_h", "xg_a"]]
     rows = []
     for fx in fixtures_gw.itertuples():
         gh, ga = sim.goals[fx.id]
-        for goals_for, conceded, real_for, real_against in [(gh, ga, fx.team_h_score, fx.team_a_score),
-                                                            (ga, gh, fx.team_a_score, fx.team_h_score)]:
-            rows.append({"pred_goals": goals_for.mean(), "real_goals": real_for,
+        xh, xa = xg.loc[fx.id] if fx.id in xg.index else (np.nan, np.nan)
+        for goals_for, conceded, real_for, real_against, real_xg in [
+                (gh, ga, fx.team_h_score, fx.team_a_score, xh),
+                (ga, gh, fx.team_a_score, fx.team_h_score, xa)]:
+            rows.append({"pred_goals": goals_for.mean(), "real_goals": real_for, "real_xg": real_xg,
                          "pred_cs": (conceded == 0).mean(), "real_cs": float(real_against == 0)})
     return rows
 
@@ -179,7 +183,8 @@ def run(from_gw: int, to_gw: int, settings: Settings, n_sims: int, entries: list
         v3 = xpts_v3.predict(f, players, past, coef)["xPts"].to_numpy()
         scores.update(gameweek=gw, MAE_v1=np.abs(v1 - y.to_numpy()).mean(), MAE_v3=np.abs(v3 - y.to_numpy()).mean())
         per_gw.append(scores)
-        team_rows += [dict(r, gameweek=gw) for r in team_scores(sim, fixtures[fixtures["gameweek_id"] == gw])]
+        team_rows += [dict(r, gameweek=gw) for r in team_scores(
+            sim, fixtures[fixtures["gameweek_id"] == gw], history[history["gameweek_id"] == gw])]
 
         results = {}
         for e in entries:
@@ -224,7 +229,10 @@ def report(per_gw, teams, squads):
     print("  clean sheets by predicted chance:")
     print(teams.groupby(bins, observed=True)[["pred_cs", "real_cs"]].agg(["mean", "size"]).round(2).to_string())
     corr = teams["pred_goals"].corr(teams["real_goals"])
-    print(f"  correlation of predicted and real goals: {corr:.2f}")
+    corr_xg = teams["pred_goals"].corr(teams["real_xg"])
+    print(f"  correlation of predicted goals with real xG: {corr_xg:.2f}, with real goals: {corr:.2f}")
+    print("  (single-match goals are very random: on GW11-16 even ratings fitted on the whole season,")
+    print("   future included, reached only 0.33 with goals and 0.58 with xG)")
 
     if not squads.empty:
         print("\nSQUADS (real XI, bench order and captain; points before hits)")
