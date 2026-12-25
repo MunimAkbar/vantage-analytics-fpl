@@ -1,0 +1,444 @@
+"""
+simulate_gameweek.py
+
+Monte Carlo simulation of one gameweek. Instead of one expected-points number
+per player, every match is played n_sims times and each player gets a full
+distribution of points. Squads are scored on the same simulated matches, so
+teammates rise and fall together (three Brighton defenders share one clean
+sheet), and automatic substitutions and the vice-captain rule are applied.
+
+How one simulated match works:
+  1. Each team's expected goals (lambda) comes from team ratings: its own
+     xG per match and the opponent's xG conceded per match, from finished
+     matches only, pulled towards the league average, with a home/away
+     split. Scaled so total goals match total xG in past matches.
+  2. Each player's minutes are drawn: did not play, came on / went off
+     before 60, or 60+. Two inputs are available: "v1" (V1's p_start and
+     average minutes) and "v3" (V3's playing time, which counts missed
+     matches and injury flags).
+  3. Team goals ~ Poisson(lambda). Each goal goes to a player on the pitch
+     in proportion to xG per 90 x minutes, with a small share for own goals
+     and players with no data. Each goal is assisted with the league's
+     assist rate, shared in proportion to xA per 90 x minutes.
+  4. Clean sheets and goals conceded follow from the opponent's simulated
+     goals. Saves, yellow cards and defensive contribution points are drawn
+     from each player's recent rates, pulled towards the position average.
+  5. Bonus is drawn from how often players with the same position, minutes,
+     goals, assists and clean sheet got 0-3 bonus in past matches.
+
+Everything is fitted on matches before the gameweek, so it can be backtested
+without leakage (see backtest_simulation.py). Nothing here writes files.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from configs.fpl_scoring import (
+    ASSIST_POINTS,
+    CLEAN_SHEET_POINTS,
+    GOAL_POINTS,
+    MINUTES_POINTS_60_PLUS,
+    MINUTES_POINTS_UNDER_60,
+)
+from configs.fpl_scoring_extra import (
+    DEFENSIVE_CONTRIBUTION_POINTS,
+    GOALS_CONCEDED_PER_MINUS_POINT,
+    GOALS_CONCEDED_POSITIONS,
+    MAX_BONUS,
+    MIN_STARTERS,
+    SAVES_PER_POINT,
+    YELLOW_CARD_POINTS,
+)
+from src.models import xpts_v3
+
+POSITIONS = ["GK", "DEF", "MID", "FWD"]
+NOT_PLAYED, SUB, PLAYED_60 = 0, 1, 2
+
+DEFAULT_LEAGUE_XG = 1.4      # per team per match, used only with no history
+DEFAULT_F60 = 85 / 90        # share of 90 minutes when a player plays 60+
+DEFAULT_FSUB = 25 / 90       # share of 90 minutes when he plays 1-59
+RATE_WINDOW = 8              # recent appearances used for saves and DC rates
+BONUS_SMOOTHING = 20.0       # pseudo-matches mixed in from the parent cell
+
+
+@dataclass
+class Settings:
+    """The few choices the simulator makes. Defaults were chosen on GW4-10
+    with backtest_simulation.py and then tested on GW11-16."""
+    minutes_model: str = "v3"        # "v1" or "v3"
+    rates_model: str = "v3"          # "v1" (last-5 per 90) or "v3" (shrunk)
+    team_prior_matches: float = 6.0  # league-average matches mixed into team ratings
+    rate_prior_apps: float = 4.0     # position-average appearances mixed into player rates
+    match_dispersion: float = 0.0    # 0 = plain Poisson; k > 0 = gamma(k) noise on lambda
+
+
+# ---------------------------------------------------------------- team strength
+
+def team_matches(history: pd.DataFrame, fixtures: pd.DataFrame) -> pd.DataFrame:
+    """One row per finished match in `history`: home and away xG (summed over
+    players) and the real score. Teams come from the fixture list, so a player
+    who changed clubs is counted for the club he played for."""
+    fx = fixtures[["id", "gameweek_id", "team_h", "team_a", "team_h_score", "team_a_score"]]
+    h = history[["gameweek_id", "opponent_team", "was_home", "expected_goals"]]
+    home = h[h["was_home"]].merge(fx, left_on=["gameweek_id", "opponent_team"],
+                                  right_on=["gameweek_id", "team_a"])
+    away = h[~h["was_home"]].merge(fx, left_on=["gameweek_id", "opponent_team"],
+                                   right_on=["gameweek_id", "team_h"])
+    xg_h = home.groupby("id")["expected_goals"].sum().rename("xg_h")
+    xg_a = away.groupby("id")["expected_goals"].sum().rename("xg_a")
+    played = fx[fx["id"].isin(xg_h.index.union(xg_a.index))].set_index("id")
+    out = played.join(xg_h).join(xg_a).fillna({"xg_h": 0.0, "xg_a": 0.0})
+    return out.dropna(subset=["team_h_score", "team_a_score"]).reset_index()
+
+
+@dataclass
+class TeamRatings:
+    attack: dict          # team id -> xG per match, shrunk
+    defence: dict         # team id -> xG conceded per match, shrunk
+    league_xg: float
+    home_xg: float
+    away_xg: float
+    goal_scale: float     # real goals per unit of xG
+
+
+def fit_team_ratings(matches: pd.DataFrame, team_ids, prior_matches: float) -> TeamRatings:
+    if matches.empty:
+        flat = {t: DEFAULT_LEAGUE_XG for t in team_ids}
+        return TeamRatings(flat, dict(flat), DEFAULT_LEAGUE_XG, DEFAULT_LEAGUE_XG,
+                           DEFAULT_LEAGUE_XG, 1.0)
+    home_xg, away_xg = matches["xg_h"].mean(), matches["xg_a"].mean()
+    league = (home_xg + away_xg) / 2
+    rows = pd.concat([
+        pd.DataFrame({"team": matches["team_h"], "xgf": matches["xg_h"], "xga": matches["xg_a"]}),
+        pd.DataFrame({"team": matches["team_a"], "xgf": matches["xg_a"], "xga": matches["xg_h"]}),
+    ])
+    g = rows.groupby("team").agg(n=("xgf", "size"), xgf=("xgf", "sum"), xga=("xga", "sum"))
+    g = g.reindex(list(team_ids)).fillna(0)
+    shrink = lambda total: (total + prior_matches * league) / (g["n"] + prior_matches)
+    goals = (matches["team_h_score"] + matches["team_a_score"]).sum()
+    xg = (matches["xg_h"] + matches["xg_a"]).sum()
+    return TeamRatings(shrink(g["xgf"]).to_dict(), shrink(g["xga"]).to_dict(),
+                       league, home_xg, away_xg, float(goals / xg) if xg > 0 else 1.0)
+
+
+def fixture_lambdas(fixtures_gw: pd.DataFrame, r: TeamRatings) -> pd.DataFrame:
+    """Expected goals for each side of each fixture this gameweek."""
+    out = fixtures_gw[["id", "team_h", "team_a"]].copy()
+    L = r.league_xg
+    out["lambda_h"] = [r.home_xg * (r.attack[h] / L) * (r.defence[a] / L) * r.goal_scale
+                       for h, a in zip(out["team_h"], out["team_a"])]
+    out["lambda_a"] = [r.away_xg * (r.attack[a] / L) * (r.defence[h] / L) * r.goal_scale
+                       for h, a in zip(out["team_h"], out["team_a"])]
+    return out
+
+
+# ---------------------------------------------------------------- player inputs
+
+def _shrunk(count: pd.Series, n: pd.Series, prior_rate: pd.Series, prior_n: float) -> pd.Series:
+    return (count + prior_n * prior_rate) / (n + prior_n)
+
+
+def player_inputs(players: pd.DataFrame, features: pd.DataFrame, history: pd.DataFrame,
+                  s: Settings) -> pd.DataFrame:
+    """Per-player inputs for the simulation. `players` is an FPL snapshot (id,
+    team, position, status, chance columns), `features` the V1 features built
+    from the same data, `history` only matches before the gameweek."""
+    out = players[["id", "team", "position"]].reset_index(drop=True).copy()
+    ids = out["id"]
+    pos = out.set_index("id")["position"]
+    feat = features.set_index("id").reindex(ids)
+
+    # Minutes: P(60+), P(1-59).
+    if s.minutes_model == "v1":
+        p_start = feat["p_start"].fillna(0).to_numpy()
+        share = (feat["avg_minutes_last_n"].fillna(0) / 90).clip(upper=1).to_numpy()
+        p60, psub = p_start * share, p_start * (1 - share)
+    elif s.minutes_model == "v3":
+        time = xpts_v3.playing_time(history).reindex(ids).fillna(0)
+        info = players.set_index("id").reindex(ids)
+        available = (info["chance_of_playing_next_round"].fillna(100) / 100).where(
+            ~info["status"].isin(xpts_v3.UNAVAILABLE), 0.0).to_numpy()
+        p60, psub = available * time["share_60"].to_numpy(), available * time["share_sub"].to_numpy()
+    else:
+        raise ValueError(f"Unknown minutes_model {s.minutes_model!r}")
+    out["p60"], out["psub"] = p60, psub
+
+    # Attacking rates per 90.
+    if s.rates_model == "v1":
+        out["xg90"] = feat["xG_per90_last_n"].fillna(0).to_numpy()
+        out["xa90"] = feat["xA_per90_last_n"].fillna(0).to_numpy()
+    elif s.rates_model == "v3":
+        rates = xpts_v3.shrunk_rates(history, pos)
+        out["xg90"] = rates["expected_goals"].to_numpy()
+        out["xa90"] = rates["expected_assists"].to_numpy()
+    else:
+        raise ValueError(f"Unknown rates_model {s.rates_model!r}")
+
+    played = history[history["minutes"] > 0].sort_values(["player_id", "gameweek_id"]).copy()
+    played["position"] = played["player_id"].map(pos)
+    played = played.dropna(subset=["position"])
+    full = played[played["minutes"] >= 60]
+    part = played[played["minutes"] < 60]
+
+    # Share of 90 minutes when he plays 60+ / 1-59.
+    out["f60"] = (full.groupby("player_id")["minutes"].mean() / 90).reindex(ids).fillna(DEFAULT_F60).to_numpy()
+    out["fsub"] = (part.groupby("player_id")["minutes"].mean() / 90).reindex(ids).fillna(DEFAULT_FSUB).to_numpy()
+
+    k = s.rate_prior_apps
+    # Defensive contribution: points left after every other scoring rule.
+    full = full.assign(dc=(_unexplained_points(full) >= DEFENSIVE_CONTRIBUTION_POINTS).astype(float))
+    part = part.assign(dc=(_unexplained_points(part) >= DEFENSIVE_CONTRIBUTION_POINTS).astype(float))
+    recent = full.groupby("player_id").tail(RATE_WINDOW).groupby("player_id")["dc"].agg(["sum", "size"])
+    recent = recent.reindex(ids).fillna(0)
+    pos_dc = full.groupby("position")["dc"].mean().reindex(POSITIONS).fillna(0)
+    out["dc60"] = _shrunk(recent["sum"], recent["size"], ids.map(pos.map(pos_dc)).set_axis(ids), k).to_numpy()
+    out["dcsub"] = out["position"].map(part.groupby("position")["dc"].mean()).fillna(0).to_numpy()
+
+    # Yellow cards per appearance (season, rarer events, stronger prior).
+    yc = played.groupby("player_id")["yellow_cards"].agg(["sum", "size"]).reindex(ids).fillna(0)
+    pos_yc = played.groupby("position")["yellow_cards"].mean()
+    out["yellow"] = _shrunk(yc["sum"], yc["size"], ids.map(pos.map(pos_yc)).set_axis(ids), 10.0).clip(0, 1).to_numpy()
+
+    # Goalkeeper saves per 90.
+    gk = played[played["position"] == "GK"]
+    sv = gk.groupby("player_id").tail(RATE_WINDOW).groupby("player_id")[["saves", "minutes"]].sum()
+    sv = sv.reindex(ids).fillna(0)
+    league_sv = gk["saves"].sum() / (gk["minutes"].sum() / 90) if gk["minutes"].sum() else 3.0
+    out["saves90"] = ((sv["saves"] + k * league_sv) / (sv["minutes"] / 90 + k)).to_numpy()
+    out.loc[out["position"] != "GK", "saves90"] = 0.0
+    return out
+
+
+def _unexplained_points(h: pd.DataFrame) -> pd.Series:
+    """FPL points not covered by goals, assists, clean sheets, minutes, saves,
+    bonus, cards, own goals and penalties. This season that is exactly the
+    defensive contribution award (0 or 2)."""
+    p = h["position"]
+    known = (np.where(h["minutes"] >= 60, MINUTES_POINTS_60_PLUS, MINUTES_POINTS_UNDER_60)
+             + h["goals_scored"] * p.map(GOAL_POINTS) + h["assists"] * ASSIST_POINTS
+             + h["clean_sheets"] * p.map(CLEAN_SHEET_POINTS)
+             - np.where(p.isin(GOALS_CONCEDED_POSITIONS), h["goals_conceded"] // GOALS_CONCEDED_PER_MINUS_POINT, 0)
+             + np.where(p == "GK", h["saves"] // SAVES_PER_POINT, 0)
+             + h["bonus"] + YELLOW_CARD_POINTS * h["yellow_cards"] - 3 * h["red_cards"]
+             - 2 * h["own_goals"] + 5 * h["penalties_saved"] - 2 * h["penalties_missed"])
+    return h["total_points"] - known
+
+
+# ---------------------------------------------------------------- bonus table
+
+def fit_bonus_table(history: pd.DataFrame, positions: pd.Series) -> np.ndarray:
+    """P(bonus = 0..3) by position x played 60+ x goals (0,1,2+) x assists
+    (0,1,2+) x clean sheet. Sparse cells borrow from coarser ones."""
+    h = history[history["minutes"] > 0].copy()
+    h["pos"] = h["player_id"].map(positions).map({p: i for i, p in enumerate(POSITIONS)})
+    h = h.dropna(subset=["pos"])
+    keys = pd.DataFrame({
+        "pos": h["pos"].astype(int), "m60": (h["minutes"] >= 60).astype(int),
+        "g": h["goals_scored"].clip(upper=2), "a": h["assists"].clip(upper=2),
+        "cs": h["clean_sheets"].clip(upper=1), "b": h["bonus"].clip(0, MAX_BONUS),
+    })
+    counts = np.zeros((4, 2, 3, 3, 2, MAX_BONUS + 1))
+    np.add.at(counts, tuple(keys[c].to_numpy() for c in ["pos", "m60", "g", "a", "cs", "b"]), 1)
+
+    def smooth(c, parent):
+        return (c + BONUS_SMOOTHING * parent) / (c.sum(-1, keepdims=True) + BONUS_SMOOTHING)
+
+    top = counts.sum((0, 1, 2, 3, 4))
+    p0 = smooth(counts.sum((0, 2, 3, 4)), (top + 1) / (top.sum() + MAX_BONUS + 1))  # by minutes
+    p1 = smooth(counts.sum((2, 3, 4)), p0[None])                                     # + position
+    p2 = smooth(counts.sum(4), p1[:, :, None, None])                                 # + goals, assists
+    return smooth(counts, p2[..., None, :])                                          # + clean sheet
+
+
+# ---------------------------------------------------------------- simulation
+
+@dataclass
+class Simulation:
+    player_ids: np.ndarray
+    positions: np.ndarray
+    points: np.ndarray    # (n_sims, n_players) FPL points
+    state: np.ndarray     # (n_sims, n_players) NOT_PLAYED / SUB / PLAYED_60
+    lambdas: pd.DataFrame
+    goals: dict           # fixture id -> (home goals, away goals), each (n_sims,)
+
+    def column(self, player_id: int) -> int:
+        return int(np.flatnonzero(self.player_ids == player_id)[0])
+
+    def summary(self) -> pd.DataFrame:
+        pts = self.points
+        return pd.DataFrame({
+            "id": self.player_ids, "position": self.positions,
+            "mean": pts.mean(0), "p10": np.percentile(pts, 10, axis=0),
+            "p50": np.percentile(pts, 50, axis=0), "p90": np.percentile(pts, 90, axis=0),
+            "p_play": (self.state > NOT_PLAYED).mean(0),
+            "p_6plus": (pts >= 6).mean(0), "p_10plus": (pts >= 10).mean(0),
+        })
+
+
+def _draw_categorical(weights: np.ndarray, n_draws: np.ndarray, rng) -> np.ndarray:
+    """For each simulation (row), hand out n_draws[row] items to columns in
+    proportion to weights[row]. Returns counts of the same shape as weights."""
+    counts = np.zeros(weights.shape, dtype=np.int16)
+    total = weights.sum(1, keepdims=True)
+    cum = np.cumsum(weights, 1) / np.where(total > 0, total, 1)
+    rows = np.arange(len(weights))
+    for j in range(int(n_draws.max(initial=0))):
+        active = n_draws > j
+        u = rng.random(len(weights))
+        col = (cum < u[:, None]).sum(1).clip(max=weights.shape[1] - 1)
+        np.add.at(counts, (rows[active], col[active]), 1)
+    return counts
+
+
+def simulate(inputs: pd.DataFrame, lambdas: pd.DataFrame, bonus_table: np.ndarray,
+             assist_rate: float, other_goal_share: float, settings: Settings,
+             n_sims: int = 5000, seed: int = 0) -> Simulation:
+    """Plays every fixture in `lambdas` n_sims times. Players whose team has
+    no fixture score 0. A team with two fixtures plays both."""
+    rng = np.random.default_rng(seed)
+    n = len(inputs)
+    points = np.zeros((n_sims, n), dtype=np.float32)
+    state = np.zeros((n_sims, n), dtype=np.int8)
+    team = inputs["team"].to_numpy()
+    pos = inputs["position"].to_numpy()
+    pos_idx = pd.Series(pos).map({p: i for i, p in enumerate(POSITIONS)}).to_numpy()
+    goal_pts = pd.Series(pos).map(GOAL_POINTS).to_numpy()
+    cs_pts = pd.Series(pos).map(CLEAN_SHEET_POINTS).to_numpy()
+    gc_pos = np.isin(pos, GOALS_CONCEDED_POSITIONS)
+    goals_record = {}
+    mean_lambda = max(float(lambdas[["lambda_h", "lambda_a"]].to_numpy().mean()), 1e-9) if len(lambdas) else 1.0
+
+    def play_side(cols, lam):
+        """Draws one side's minutes and goals. Returns (cols, minutes state,
+        share of 90, goals, assists, team goals)."""
+        k = len(cols)
+        u = rng.random((n_sims, k))
+        p60, psub = inputs["p60"].to_numpy()[cols], inputs["psub"].to_numpy()[cols]
+        st = np.where(u < p60, PLAYED_60, np.where(u < p60 + psub, SUB, NOT_PLAYED)).astype(np.int8)
+        frac = np.where(st == PLAYED_60, inputs["f60"].to_numpy()[cols],
+                        np.where(st == SUB, inputs["fsub"].to_numpy()[cols], 0.0))
+        lam_s = np.full(n_sims, lam)
+        if settings.match_dispersion > 0:
+            lam_s = lam_s * rng.gamma(settings.match_dispersion, 1 / settings.match_dispersion, n_sims)
+        team_goals = rng.poisson(lam_s)
+        wg = frac * inputs["xg90"].to_numpy()[cols]
+        other = wg.sum(1, keepdims=True) * other_goal_share / (1 - other_goal_share) + 1e-9
+        scored = _draw_categorical(np.hstack([wg, other]), team_goals, rng)[:, :k]
+        assisted = rng.binomial(scored.sum(1), assist_rate)
+        wa = frac * inputs["xa90"].to_numpy()[cols]
+        # The extra column is assists by players with no data, so an assist
+        # never goes to someone who did not play.
+        assists = _draw_categorical(np.hstack([wa, np.full((n_sims, 1), 1e-9)]), assisted, rng)[:, :k]
+        return st, frac, scored, assists, team_goals
+
+    for fx in lambdas.itertuples():
+        sides = {}
+        for side, t, lam in [("h", fx.team_h, fx.lambda_h), ("a", fx.team_a, fx.lambda_a)]:
+            cols = np.flatnonzero(team == t)
+            sides[side] = (cols, *play_side(cols, lam), lam)
+        goals_record[fx.id] = (sides["h"][5], sides["a"][5])
+
+        for side, opp in [("h", "a"), ("a", "h")]:
+            cols, st, frac, scored, assists, _, _ = sides[side]
+            conceded = sides[opp][5][:, None]
+            opp_lam = sides[opp][6]
+            full = st == PLAYED_60
+            pts = (np.where(full, MINUTES_POINTS_60_PLUS, np.where(st == SUB, MINUTES_POINTS_UNDER_60, 0))
+                   + scored * goal_pts[cols] + assists * ASSIST_POINTS)
+            cs = full & (conceded == 0)
+            pts = pts + cs * cs_pts[cols]
+            pts = pts - (full & gc_pos[cols]) * (conceded // GOALS_CONCEDED_PER_MINUS_POINT)
+            saves = rng.poisson(inputs["saves90"].to_numpy()[cols] * frac * opp_lam / mean_lambda)
+            pts = pts + saves // SAVES_PER_POINT
+            on = st > NOT_PLAYED
+            pts = pts + YELLOW_CARD_POINTS * (on & (rng.random(st.shape) < inputs["yellow"].to_numpy()[cols]))
+            dc_p = np.where(full, inputs["dc60"].to_numpy()[cols], np.where(st == SUB, inputs["dcsub"].to_numpy()[cols], 0))
+            pts = pts + DEFENSIVE_CONTRIBUTION_POINTS * (rng.random(st.shape) < dc_p)
+            probs = bonus_table[pos_idx[cols][None, :], full.astype(int), np.minimum(scored, 2),
+                                np.minimum(assists, 2), cs.astype(int)]
+            bonus = (probs.cumsum(-1) < rng.random(st.shape)[..., None]).sum(-1).clip(max=MAX_BONUS)
+            pts = pts + on * bonus
+            points[:, cols] += pts
+            state[:, cols] = np.maximum(state[:, cols], st)
+
+    return Simulation(inputs["id"].to_numpy(), pos, points, state, lambdas, goals_record)
+
+
+def league_rates(history: pd.DataFrame) -> tuple[float, float]:
+    """(assists per goal, share of goals that are own goals) in past matches."""
+    goals = history["goals_scored"].sum()
+    own = history["own_goals"].sum()
+    if goals == 0:
+        return 0.9, 0.03
+    return float(min(history["assists"].sum() / goals, 1.0)), float(own / (goals + own))
+
+
+def run_gameweek(players: pd.DataFrame, features: pd.DataFrame, history: pd.DataFrame,
+                 fixtures: pd.DataFrame, gameweek: int, settings: Settings | None = None,
+                 n_sims: int = 5000, seed: int = 0) -> Simulation:
+    """Fits everything on `history` (matches before `gameweek` only) and
+    simulates `gameweek`'s fixtures."""
+    s = settings or Settings()
+    past_fx = fixtures[fixtures["gameweek_id"] < gameweek]
+    ratings = fit_team_ratings(team_matches(history, past_fx), players["team"].unique(), s.team_prior_matches)
+    lambdas = fixture_lambdas(fixtures[fixtures["gameweek_id"] == gameweek], ratings)
+    inputs = player_inputs(players, features, history, s)
+    bonus = fit_bonus_table(history, players.set_index("id")["position"])
+    assist_rate, own_share = league_rates(history)
+    return simulate(inputs, lambdas, bonus, assist_rate, own_share, s, n_sims=n_sims, seed=seed)
+
+
+# ---------------------------------------------------------------- squads
+
+def squad_points(sim: Simulation, starters: list[int], bench: list[int],
+                 captain: int, vice: int) -> np.ndarray:
+    """Points of a 15-man squad in every simulation, after FPL's automatic
+    substitutions and the vice-captain rule. `starters` are the 11 player ids,
+    `bench` the 4 in bench order with the goalkeeper first (as the FPL API
+    lists them: positions 12-15)."""
+    cols_xi = [sim.column(p) for p in starters]
+    cols_b = [sim.column(p) for p in bench]
+    pts, st, pos = sim.points, sim.state, sim.positions
+    S = len(pts)
+    lineup = np.tile(np.array(cols_xi), (S, 1))           # (S, 11) column per slot
+    counts = {p: np.full(S, sum(pos[c] == p for c in cols_xi)) for p in MIN_STARTERS}
+    replaced = np.zeros((S, 11), dtype=bool)
+    rows = np.arange(S)
+
+    # Goalkeeper: only the bench goalkeeper can replace the starting one.
+    gk_slot = [i for i, c in enumerate(cols_xi) if pos[c] == "GK"][0]
+    bench_gk = [c for c in cols_b if pos[c] == "GK"]
+    if bench_gk:
+        swap = (st[:, cols_xi[gk_slot]] == NOT_PLAYED) & (st[:, bench_gk[0]] > NOT_PLAYED)
+        lineup[swap, gk_slot] = bench_gk[0]
+        replaced[swap, gk_slot] = True
+
+    # Outfield: each bench player in order replaces the first non-playing
+    # starter he can replace without breaking the formation.
+    for b in [c for c in cols_b if pos[c] != "GK"]:
+        b_played = st[:, b] > NOT_PLAYED
+        used = np.zeros(S, dtype=bool)
+        for slot, c in enumerate(cols_xi):
+            if pos[c] == "GK":
+                continue
+            out_pos, in_pos = pos[c], pos[b]
+            valid = np.ones(S, dtype=bool)
+            if out_pos != in_pos:
+                valid = counts[out_pos] - 1 >= MIN_STARTERS[out_pos]
+            go = (b_played & ~used & ~replaced[:, slot] & (st[:, c] == NOT_PLAYED) & valid)
+            lineup[go, slot] = b
+            replaced[go, slot] = True
+            used |= go
+            if out_pos != in_pos:
+                counts[out_pos] = counts[out_pos] - go
+                counts[in_pos] = counts[in_pos] + go
+
+    total = pts[rows[:, None], lineup].sum(1)
+    cap, vc = sim.column(captain), sim.column(vice)
+    cap_played = st[:, cap] > NOT_PLAYED
+    total = total + np.where(cap_played, pts[:, cap], np.where(st[:, vc] > NOT_PLAYED, pts[:, vc], 0))
+    return total
