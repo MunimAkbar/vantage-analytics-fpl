@@ -167,8 +167,15 @@ Two data gotchas already handled:
   everything on finished matches only. `backtest_simulation.py` (settings
   chosen on GW4-10, tested on GW11-16): player MAE 1.11 vs V1 1.33 and V3
   1.07; its ranges beat a last-8-scores baseline every week, and the 80%
-  range held 79% of real scores. Team-strength ratings are weak (goals
-  correlation 0.23).
+  range held 79% of real scores. Team strength (season xG for and against,
+  shrunk to the league average): predicted goals correlate 0.39 with real
+  team xG on GW11-16 (0.23 with goals, which are very random), against a
+  ceiling of 0.58 / 0.33 for ratings fitted on the whole season. Tested on
+  25 Dec and not adopted: decay, opponent adjustment, FDR blends, other
+  shrinkage (no robust gain; FPL's own team strengths are empty this season).
+  The weak spot is early season (0.17 on GW4-10, 3-9 matches per team); a
+  last-season prior would fix it but needs 2025-26 data, which the archive
+  (2020-21 to 2024-25) lacks. Worth adding before next season.
 - `weekly_report.py` reviews the previous gameweek and prints next week's
   captain and transfers. It errors if the previous gameweek has no lock.
 - `transfer_selector.py` holds the shared transfer ILP used by the suggester,
