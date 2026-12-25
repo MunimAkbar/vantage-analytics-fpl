@@ -62,7 +62,9 @@ DEFAULT_LEAGUE_XG = 1.4      # per team per match, used only with no history
 DEFAULT_F60 = 85 / 90        # share of 90 minutes when a player plays 60+
 DEFAULT_FSUB = 25 / 90       # share of 90 minutes when he plays 1-59
 RATE_WINDOW = 8              # recent appearances used for saves and DC rates
-BONUS_SMOOTHING = 20.0       # pseudo-matches mixed in from the parent cell
+BONUS_SMOOTHING = 5.0       # pseudo-matches mixed in from the parent cell
+SAVES_BUCKETS = [3, 6]       # goalkeeper saves: 0-2, 3-5, 6+
+FACTOR_PRIOR = 10.0          # pseudo-events pulling position factors towards 1
 
 
 @dataclass
@@ -76,6 +78,7 @@ class Settings:
     match_dispersion: float = 0.0    # 0 = plain Poisson; k > 0 = gamma(k) noise on lambda
     playing_calibration: bool = True # map raw playing chances to real past rates (v3 minutes only)
     calibration_window: int = 6      # past gameweeks used to fit that map
+    position_factors: bool = True    # share assists by how FPL credits each position
 
 
 # ---------------------------------------------------------------- team strength
@@ -302,6 +305,15 @@ def player_inputs(players: pd.DataFrame, features: pd.DataFrame, history: pd.Dat
     league_sv = gk["saves"].sum() / (gk["minutes"].sum() / 90) if gk["minutes"].sum() else 3.0
     out["saves90"] = ((sv["saves"] + k * league_sv) / (sv["minutes"] / 90 + k)).to_numpy()
     out.loc[out["position"] != "GK", "saves90"] = 0.0
+
+    if s.position_factors:
+        factors = fit_position_factors(history, pos)
+        out["assist_factor"] = out["position"].map(factors["assist_factor"]).to_numpy()
+    else:
+        out["assist_factor"] = 1.0
+    # Goals are not adjusted by position: the goal factor moved from 0.79 to
+    # 0.97 for forwards between GW4 and GW10, i.e. it was mostly finishing luck.
+    out["goal_factor"] = 1.0
     return out
 
 
@@ -322,28 +334,61 @@ def _unexplained_points(h: pd.DataFrame) -> pd.Series:
 
 # ---------------------------------------------------------------- bonus table
 
+def saves_bucket(saves) -> np.ndarray:
+    """0 for 0-2 saves, 1 for 3-5, 2 for 6+. Only used for goalkeepers."""
+    return np.digitize(saves, SAVES_BUCKETS)
+
+
 def fit_bonus_table(history: pd.DataFrame, positions: pd.Series) -> np.ndarray:
     """P(bonus = 0..3) by position x played 60+ x goals (0,1,2+) x assists
-    (0,1,2+) x clean sheet. Sparse cells borrow from coarser ones."""
+    (0,1,2+) x clean sheet x saves bucket (goalkeepers; 0 for others).
+
+    Sparse cells borrow from coarser ones. Goals and assists drive bonus most,
+    so a cell first borrows from the same goals and assists for any position,
+    not from its position's average: borrowing from the position average
+    pulled rare cells (a forward who scored) far too low, and on GW4-10 the
+    table underestimated bonus for every position, forwards 0.44 vs 0.71."""
     h = history[history["minutes"] > 0].copy()
     h["pos"] = h["player_id"].map(positions).map({p: i for i, p in enumerate(POSITIONS)})
     h = h.dropna(subset=["pos"])
     keys = pd.DataFrame({
         "pos": h["pos"].astype(int), "m60": (h["minutes"] >= 60).astype(int),
         "g": h["goals_scored"].clip(upper=2), "a": h["assists"].clip(upper=2),
-        "cs": h["clean_sheets"].clip(upper=1), "b": h["bonus"].clip(0, MAX_BONUS),
+        "cs": h["clean_sheets"].clip(upper=1),
+        "sv": np.where(h["pos"] == POSITIONS.index("GK"), saves_bucket(h["saves"]), 0),
+        "b": h["bonus"].clip(0, MAX_BONUS),
     })
-    counts = np.zeros((4, 2, 3, 3, 2, MAX_BONUS + 1))
-    np.add.at(counts, tuple(keys[c].to_numpy() for c in ["pos", "m60", "g", "a", "cs", "b"]), 1)
+    counts = np.zeros((4, 2, 3, 3, 2, len(SAVES_BUCKETS) + 1, MAX_BONUS + 1))
+    np.add.at(counts, tuple(keys[c].to_numpy() for c in ["pos", "m60", "g", "a", "cs", "sv", "b"]), 1)
 
     def smooth(c, parent):
         return (c + BONUS_SMOOTHING * parent) / (c.sum(-1, keepdims=True) + BONUS_SMOOTHING)
 
-    top = counts.sum((0, 1, 2, 3, 4))
-    p0 = smooth(counts.sum((0, 2, 3, 4)), (top + 1) / (top.sum() + MAX_BONUS + 1))  # by minutes
-    p1 = smooth(counts.sum((2, 3, 4)), p0[None])                                     # + position
-    p2 = smooth(counts.sum(4), p1[:, :, None, None])                                 # + goals, assists
-    return smooth(counts, p2[..., None, :])                                          # + clean sheet
+    top = counts.sum((0, 1, 2, 3, 4, 5))
+    p0 = smooth(counts.sum((0, 2, 3, 4, 5)), (top + 1) / (top.sum() + MAX_BONUS + 1))  # minutes
+    p1 = smooth(counts.sum((0, 4, 5)), p0[:, None, None])                               # + goals, assists
+    p2 = smooth(counts.sum((4, 5)), p1[None])                                           # + position
+    p3 = smooth(counts.sum(5), p2[..., None, :])                                        # + clean sheet
+    return smooth(counts, p3[..., None, :])                                             # + saves
+
+
+def fit_position_factors(history: pd.DataFrame, positions: pd.Series) -> pd.DataFrame:
+    """How often FPL credits each position with goals and assists relative to
+    its xG and xA, compared with the league as a whole. On GW1-10 forwards got
+    2.8 FPL assists per unit of xA, defenders 1.2: FPL also gives assists for
+    rebounds and won penalties, which xA does not count. Shrunk towards 1 with
+    FACTOR_PRIOR events. Only shares within a team move: team goals still come
+    from lambda. The simulator uses only the assist factor (see player_inputs)."""
+    h = history[history["minutes"] > 0].copy()
+    h["position"] = h["player_id"].map(positions)
+    g = h.groupby("position")[["goals_scored", "expected_goals", "assists", "expected_assists"]].sum()
+    g = g.reindex(POSITIONS).fillna(0)
+    out = pd.DataFrame(index=POSITIONS)
+    for real, expected, name in [("goals_scored", "expected_goals", "goal_factor"),
+                                 ("assists", "expected_assists", "assist_factor")]:
+        league = g[real].sum() / g[expected].sum() if g[expected].sum() > 0 else 1.0
+        out[name] = (g[real] + FACTOR_PRIOR) / (g[expected] * league + FACTOR_PRIOR)
+    return out
 
 
 # ---------------------------------------------------------------- simulation
@@ -356,6 +401,7 @@ class Simulation:
     state: np.ndarray     # (n_sims, n_players) NOT_PLAYED / SUB / PLAYED_60
     lambdas: pd.DataFrame
     goals: dict           # fixture id -> (home goals, away goals), each (n_sims,)
+    parts: dict | None = None  # with track_parts: event -> per-player average in 60+ games
 
     def column(self, player_id: int) -> int:
         return int(np.flatnonzero(self.player_ids == player_id)[0])
@@ -388,7 +434,7 @@ def _draw_categorical(weights: np.ndarray, n_draws: np.ndarray, rng) -> np.ndarr
 
 def simulate(inputs: pd.DataFrame, lambdas: pd.DataFrame, bonus_table: np.ndarray,
              assist_rate: float, other_goal_share: float, settings: Settings,
-             n_sims: int = 5000, seed: int = 0) -> Simulation:
+             n_sims: int = 5000, seed: int = 0, track_parts: bool = False) -> Simulation:
     """Plays every fixture in `lambdas` n_sims times. Players whose team has
     no fixture score 0. A team with two fixtures plays both."""
     rng = np.random.default_rng(seed)
@@ -402,6 +448,7 @@ def simulate(inputs: pd.DataFrame, lambdas: pd.DataFrame, bonus_table: np.ndarra
     cs_pts = pd.Series(pos).map(CLEAN_SHEET_POINTS).to_numpy()
     gc_pos = np.isin(pos, GOALS_CONCEDED_POSITIONS)
     goals_record = {}
+    part_sum, part_n = {}, np.zeros(n)
     mean_lambda = max(float(lambdas[["lambda_h", "lambda_a"]].to_numpy().mean()), 1e-9) if len(lambdas) else 1.0
 
     def play_side(cols, lam):
@@ -417,11 +464,11 @@ def simulate(inputs: pd.DataFrame, lambdas: pd.DataFrame, bonus_table: np.ndarra
         if settings.match_dispersion > 0:
             lam_s = lam_s * rng.gamma(settings.match_dispersion, 1 / settings.match_dispersion, n_sims)
         team_goals = rng.poisson(lam_s)
-        wg = frac * inputs["xg90"].to_numpy()[cols]
+        wg = frac * inputs["xg90"].to_numpy()[cols] * inputs["goal_factor"].to_numpy()[cols]
         other = wg.sum(1, keepdims=True) * other_goal_share / (1 - other_goal_share) + 1e-9
         scored = _draw_categorical(np.hstack([wg, other]), team_goals, rng)[:, :k]
         assisted = rng.binomial(scored.sum(1), assist_rate)
-        wa = frac * inputs["xa90"].to_numpy()[cols]
+        wa = frac * inputs["xa90"].to_numpy()[cols] * inputs["assist_factor"].to_numpy()[cols]
         # The extra column is assists by players with no data, so an assist
         # never goes to someone who did not play.
         assists = _draw_categorical(np.hstack([wa, np.full((n_sims, 1), 1e-9)]), assisted, rng)[:, :k]
@@ -450,14 +497,25 @@ def simulate(inputs: pd.DataFrame, lambdas: pd.DataFrame, bonus_table: np.ndarra
             pts = pts + YELLOW_CARD_POINTS * (on & (rng.random(st.shape) < inputs["yellow"].to_numpy()[cols]))
             dc_p = np.where(full, inputs["dc60"].to_numpy()[cols], np.where(st == SUB, inputs["dcsub"].to_numpy()[cols], 0))
             pts = pts + DEFENSIVE_CONTRIBUTION_POINTS * (rng.random(st.shape) < dc_p)
+            sv = np.where(pos[cols] == "GK", saves_bucket(saves), 0)
             probs = bonus_table[pos_idx[cols][None, :], full.astype(int), np.minimum(scored, 2),
-                                np.minimum(assists, 2), cs.astype(int)]
+                                np.minimum(assists, 2), cs.astype(int), sv]
             bonus = (probs.cumsum(-1) < rng.random(st.shape)[..., None]).sum(-1).clip(max=MAX_BONUS)
             pts = pts + on * bonus
             points[:, cols] += pts
+            if track_parts:
+                events = {"goals": scored, "assists": assists, "clean_sheet": cs, "conceded": conceded + 0 * st,
+                          "saves": saves, "bonus": bonus, "points": pts}
+                for key, val in events.items():
+                    part_sum.setdefault(key, np.zeros(n))[cols] += (val * full).sum(0)
+                part_n[cols] += full.sum(0)
             state[:, cols] = np.maximum(state[:, cols], st)
 
-    return Simulation(inputs["id"].to_numpy(), pos, points, state, lambdas, goals_record)
+    parts = None
+    if track_parts:
+        parts = {k: v / np.maximum(part_n, 1) for k, v in part_sum.items()}
+        parts["n60"] = part_n
+    return Simulation(inputs["id"].to_numpy(), pos, points, state, lambdas, goals_record, parts)
 
 
 def league_rates(history: pd.DataFrame) -> tuple[float, float]:
