@@ -74,6 +74,8 @@ class Settings:
     team_prior_matches: float = 6.0  # league-average matches mixed into team ratings
     rate_prior_apps: float = 4.0     # position-average appearances mixed into player rates
     match_dispersion: float = 0.0    # 0 = plain Poisson; k > 0 = gamma(k) noise on lambda
+    playing_calibration: bool = True # map raw playing chances to real past rates (v3 minutes only)
+    calibration_window: int = 6      # past gameweeks used to fit that map
 
 
 # ---------------------------------------------------------------- team strength
@@ -142,8 +144,95 @@ def _shrunk(count: pd.Series, n: pd.Series, prior_rate: pd.Series, prior_n: floa
     return (count + prior_n * prior_rate) / (n + prior_n)
 
 
+def availability(info: pd.DataFrame) -> pd.Series:
+    """FPL's chance of playing (0-1), as V3 reads it: 0 when injured,
+    suspended, gone or ineligible, 1 when not flagged."""
+    return (info["chance_of_playing_next_round"].fillna(100) / 100).where(
+        ~info["status"].isin(xpts_v3.UNAVAILABLE), 0.0)
+
+
+# ---------------------------------------------------------------- playing calibration
+#
+# V3's playing time is a recency-weighted share of recent matches. Taken as a
+# probability it is too sure: on GW4-10, unflagged players at ~100% played 93%
+# of the time, players at 0% still played 9.5%, and flagged players (25-75%)
+# played more often than flag x share said. So each gameweek the raw values
+# are mapped to how often players with similar values actually played in the
+# past few gameweeks. Flagged players get their own, coarser map.
+
+UNFLAGGED_BINS = [-0.01, 0.01, 0.1, 0.3, 0.5, 0.7, 0.85, 0.95, 1.01]
+FLAGGED_BINS = [-0.01, 0.3, 0.6, 1.01]
+CALIBRATION_PRIOR = 10.0   # pseudo-players at the raw value mixed into each bin
+MIN_CALIBRATION_ROWS = 500
+
+
+def playing_samples(history: pd.DataFrame, snapshots: dict, gameweeks) -> pd.DataFrame:
+    """One row per player per past gameweek g: raw playing shares from matches
+    before g, FPL's flag in the snapshot saved before g's deadline, and whether
+    he played at g. `snapshots` maps g -> players DataFrame (id, status,
+    chance_of_playing_next_round); gameweeks without one are skipped."""
+    rows = []
+    for g in gameweeks:
+        snap = snapshots.get(g)
+        if snap is None:
+            continue
+        ids = snap["id"]
+        time = xpts_v3.playing_time(history[history["gameweek_id"] < g]).reindex(ids).fillna(0)
+        minutes = history[history["gameweek_id"] == g].groupby("player_id")["minutes"].sum().reindex(ids)
+        rows.append(pd.DataFrame({
+            "raw60": time["share_60"].to_numpy(), "rawany": (time["share_60"] + time["share_sub"]).to_numpy(),
+            "avail": availability(snap.set_index("id").reindex(ids)).to_numpy(), "minutes": minutes.to_numpy(),
+        }))
+    if not rows:
+        return pd.DataFrame(columns=["raw60", "rawany", "avail", "minutes"])
+    return pd.concat(rows).dropna(subset=["minutes"]).reset_index(drop=True)
+
+
+def _curve(x: pd.Series, y: pd.Series, bins) -> tuple[np.ndarray, np.ndarray] | None:
+    """Points (raw value, real rate) through the bins, shrunk to the raw value
+    and forced to rise with it. None if there is no data."""
+    g = pd.DataFrame({"x": x, "y": y.astype(float)}).groupby(pd.cut(x, bins), observed=True)
+    stats = g.agg(n=("y", "size"), x=("x", "mean"), y=("y", "sum"))
+    if stats.empty:
+        return None
+    rate = (stats["y"] + CALIBRATION_PRIOR * stats["x"]) / (stats["n"] + CALIBRATION_PRIOR)
+    return stats["x"].to_numpy(), np.maximum.accumulate(rate.to_numpy())
+
+
+def fit_playing_calibration(samples: pd.DataFrame) -> dict | None:
+    """Maps for P(60+) and P(any minutes), for unflagged and flagged players.
+    None if there are too few samples to trust."""
+    if len(samples) < MIN_CALIBRATION_ROWS:
+        return None
+    clear = samples[samples["avail"] >= 1]
+    flagged = samples[(samples["avail"] > 0) & (samples["avail"] < 1)]
+    cal = {}
+    for key, part, bins, scale in [("clear", clear, UNFLAGGED_BINS, False), ("flagged", flagged, FLAGGED_BINS, True)]:
+        x60 = part["raw60"] * (part["avail"] if scale else 1)
+        xany = part["rawany"] * (part["avail"] if scale else 1)
+        cal[key] = (_curve(x60, part["minutes"] >= 60, bins), _curve(xany, part["minutes"] > 0, bins))
+    return cal
+
+
+def apply_playing_calibration(cal: dict, raw60, rawany, available) -> tuple[np.ndarray, np.ndarray]:
+    """Calibrated P(60+) and P(any minutes). Players ruled out (available 0)
+    stay at 0; flagged players use their own map if it could be fitted."""
+    raw60, rawany, available = map(np.asarray, (raw60, rawany, available))
+    p60, pany = available * raw60, available * rawany
+    for key, mask, x60, xany in [
+        ("clear", available >= 1, raw60, rawany),
+        ("flagged", (available > 0) & (available < 1), available * raw60, available * rawany),
+    ]:
+        c60, cany = cal.get(key, (None, None))
+        if c60 is not None:
+            p60 = np.where(mask, np.interp(x60, *c60), p60)
+        if cany is not None:
+            pany = np.where(mask, np.interp(xany, *cany), pany)
+    return p60, np.maximum(pany, p60)
+
+
 def player_inputs(players: pd.DataFrame, features: pd.DataFrame, history: pd.DataFrame,
-                  s: Settings) -> pd.DataFrame:
+                  s: Settings, calibration: dict | None = None) -> pd.DataFrame:
     """Per-player inputs for the simulation. `players` is an FPL snapshot (id,
     team, position, status, chance columns), `features` the V1 features built
     from the same data, `history` only matches before the gameweek."""
@@ -159,10 +248,13 @@ def player_inputs(players: pd.DataFrame, features: pd.DataFrame, history: pd.Dat
         p60, psub = p_start * share, p_start * (1 - share)
     elif s.minutes_model == "v3":
         time = xpts_v3.playing_time(history).reindex(ids).fillna(0)
-        info = players.set_index("id").reindex(ids)
-        available = (info["chance_of_playing_next_round"].fillna(100) / 100).where(
-            ~info["status"].isin(xpts_v3.UNAVAILABLE), 0.0).to_numpy()
-        p60, psub = available * time["share_60"].to_numpy(), available * time["share_sub"].to_numpy()
+        available = availability(players.set_index("id").reindex(ids)).to_numpy()
+        raw60, rawany = time["share_60"].to_numpy(), (time["share_60"] + time["share_sub"]).to_numpy()
+        if calibration is not None:
+            p60, pany = apply_playing_calibration(calibration, raw60, rawany, available)
+        else:
+            p60, pany = available * raw60, available * rawany
+        psub = np.maximum(pany - p60, 0.0)
     else:
         raise ValueError(f"Unknown minutes_model {s.minutes_model!r}")
     out["p60"], out["psub"] = p60, psub
@@ -379,14 +471,20 @@ def league_rates(history: pd.DataFrame) -> tuple[float, float]:
 
 def run_gameweek(players: pd.DataFrame, features: pd.DataFrame, history: pd.DataFrame,
                  fixtures: pd.DataFrame, gameweek: int, settings: Settings | None = None,
-                 n_sims: int = 5000, seed: int = 0) -> Simulation:
+                 n_sims: int = 5000, seed: int = 0, snapshots: dict | None = None) -> Simulation:
     """Fits everything on `history` (matches before `gameweek` only) and
-    simulates `gameweek`'s fixtures."""
+    simulates `gameweek`'s fixtures. `snapshots` (gameweek -> FPL players as
+    saved before that deadline) feeds the playing-chance calibration; without
+    it, raw playing shares are used."""
     s = settings or Settings()
+    calibration = None
+    if s.playing_calibration and s.minutes_model == "v3" and snapshots:
+        window = range(max(2, gameweek - s.calibration_window), gameweek)
+        calibration = fit_playing_calibration(playing_samples(history, snapshots, window))
     past_fx = fixtures[fixtures["gameweek_id"] < gameweek]
     ratings = fit_team_ratings(team_matches(history, past_fx), players["team"].unique(), s.team_prior_matches)
     lambdas = fixture_lambdas(fixtures[fixtures["gameweek_id"] == gameweek], ratings)
-    inputs = player_inputs(players, features, history, s)
+    inputs = player_inputs(players, features, history, s, calibration)
     bonus = fit_bonus_table(history, players.set_index("id")["position"])
     assist_rate, own_share = league_rates(history)
     return simulate(inputs, lambdas, bonus, assist_rate, own_share, s, n_sims=n_sims, seed=seed)
