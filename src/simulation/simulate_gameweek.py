@@ -73,7 +73,10 @@ class Settings:
     with backtest_simulation.py and then tested on GW11-16."""
     minutes_model: str = "v3"        # "v1" or "v3"
     rates_model: str = "v3"          # "v1" (last-5 per 90) or "v3" (shrunk)
-    team_prior_matches: float = 6.0  # league-average matches mixed into team ratings
+    team_prior_matches: float = 6.0  # league-average matches mixed into team ratings (no last season)
+    use_last_season: bool = True     # start team ratings from last season (team_priors.py)
+    last_season_matches: float = 20.0  # how many matches last season counts for
+    last_season_regression: float = 0.9  # share of last season's gap to average kept
     rate_prior_apps: float = 4.0     # position-average appearances mixed into player rates
     match_dispersion: float = 0.0    # 0 = plain Poisson; k > 0 = gamma(k) noise on lambda
     playing_calibration: bool = True # map raw playing chances to real past rates (v3 minutes only)
@@ -110,24 +113,42 @@ class TeamRatings:
     goal_scale: float     # real goals per unit of xG
 
 
-def fit_team_ratings(matches: pd.DataFrame, team_ids, prior_matches: float) -> TeamRatings:
-    if matches.empty:
+def fit_team_ratings(matches: pd.DataFrame, team_ids, prior_matches: float,
+                     priors: tuple[dict, float] | None = None, prior_regression: float = 1.0) -> TeamRatings:
+    """Attack and defence (xG for and against per match), shrunk towards a
+    starting value by `prior_matches` pseudo-matches. Without `priors` the
+    starting value is the league average. With `priors` = ({team id:
+    (attack, defence) relative to the league}, last season's league xG) it is
+    each team's last-season strength, pulled `1 - prior_regression` of the way
+    back to average (see team_priors.py)."""
+    if matches.empty and priors is None:
         flat = {t: DEFAULT_LEAGUE_XG for t in team_ids}
         return TeamRatings(flat, dict(flat), DEFAULT_LEAGUE_XG, DEFAULT_LEAGUE_XG,
                            DEFAULT_LEAGUE_XG, 1.0)
-    home_xg, away_xg = matches["xg_h"].mean(), matches["xg_a"].mean()
-    league = (home_xg + away_xg) / 2
+    if matches.empty:  # first gameweek: last season only
+        league = home_xg = away_xg = priors[1]
+        goal_scale = 1.0
+    else:
+        home_xg, away_xg = matches["xg_h"].mean(), matches["xg_a"].mean()
+        league = (home_xg + away_xg) / 2
+        goals = (matches["team_h_score"] + matches["team_a_score"]).sum()
+        xg = (matches["xg_h"] + matches["xg_a"]).sum()
+        goal_scale = float(goals / xg) if xg > 0 else 1.0
     rows = pd.concat([
         pd.DataFrame({"team": matches["team_h"], "xgf": matches["xg_h"], "xga": matches["xg_a"]}),
         pd.DataFrame({"team": matches["team_a"], "xgf": matches["xg_a"], "xga": matches["xg_h"]}),
-    ])
+    ]) if not matches.empty else pd.DataFrame(columns=["team", "xgf", "xga"])
     g = rows.groupby("team").agg(n=("xgf", "size"), xgf=("xgf", "sum"), xga=("xga", "sum"))
     g = g.reindex(list(team_ids)).fillna(0)
-    shrink = lambda total: (total + prior_matches * league) / (g["n"] + prior_matches)
-    goals = (matches["team_h_score"] + matches["team_a_score"]).sum()
-    xg = (matches["xg_h"] + matches["xg_a"]).sum()
-    return TeamRatings(shrink(g["xgf"]).to_dict(), shrink(g["xga"]).to_dict(),
-                       league, home_xg, away_xg, float(goals / xg) if xg > 0 else 1.0)
+    if priors is None:
+        start_att = start_def = pd.Series(1.0, index=g.index)
+    else:
+        rel = priors[0]
+        start_att = pd.Series({t: 1 + prior_regression * (rel.get(t, (1.0, 1.0))[0] - 1) for t in g.index})
+        start_def = pd.Series({t: 1 + prior_regression * (rel.get(t, (1.0, 1.0))[1] - 1) for t in g.index})
+    shrink = lambda total, start: (total + prior_matches * league * start) / (g["n"] + prior_matches)
+    return TeamRatings(shrink(g["xgf"], start_att).to_dict(), shrink(g["xga"], start_def).to_dict(),
+                       league, home_xg, away_xg, goal_scale)
 
 
 def fixture_lambdas(fixtures_gw: pd.DataFrame, r: TeamRatings) -> pd.DataFrame:
@@ -529,18 +550,25 @@ def league_rates(history: pd.DataFrame) -> tuple[float, float]:
 
 def run_gameweek(players: pd.DataFrame, features: pd.DataFrame, history: pd.DataFrame,
                  fixtures: pd.DataFrame, gameweek: int, settings: Settings | None = None,
-                 n_sims: int = 5000, seed: int = 0, snapshots: dict | None = None) -> Simulation:
+                 n_sims: int = 5000, seed: int = 0, snapshots: dict | None = None,
+                 team_priors: tuple[dict, float] | None = None) -> Simulation:
     """Fits everything on `history` (matches before `gameweek` only) and
     simulates `gameweek`'s fixtures. `snapshots` (gameweek -> FPL players as
     saved before that deadline) feeds the playing-chance calibration; without
-    it, raw playing shares are used."""
+    it, raw playing shares are used. `team_priors` (team_priors.priors_for)
+    starts team ratings from last season; without it, from the league average.
+    The last-season settings were chosen on 2024-25 (prior from 2023-24)."""
     s = settings or Settings()
     calibration = None
     if s.playing_calibration and s.minutes_model == "v3" and snapshots:
         window = range(max(2, gameweek - s.calibration_window), gameweek)
         calibration = fit_playing_calibration(playing_samples(history, snapshots, window))
     past_fx = fixtures[fixtures["gameweek_id"] < gameweek]
-    ratings = fit_team_ratings(team_matches(history, past_fx), players["team"].unique(), s.team_prior_matches)
+    if s.use_last_season and team_priors is not None:
+        ratings = fit_team_ratings(team_matches(history, past_fx), players["team"].unique(),
+                                   s.last_season_matches, team_priors, s.last_season_regression)
+    else:
+        ratings = fit_team_ratings(team_matches(history, past_fx), players["team"].unique(), s.team_prior_matches)
     lambdas = fixture_lambdas(fixtures[fixtures["gameweek_id"] == gameweek], ratings)
     inputs = player_inputs(players, features, history, s, calibration)
     bonus = fit_bonus_table(history, players.set_index("id")["position"])
