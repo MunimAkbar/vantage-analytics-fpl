@@ -284,9 +284,18 @@ Checked against the files on 20 Nov:
     similar players actually played in the last 6 gameweeks (flagged players
     on their own map, ruled-out players stay at 0). GW11-16: 80% range held
     78.6% (was 75.6%), players playing predicted 45.4% vs real 45.6%, MAE
-    1.11 (was 1.07; fringe players now get ~10% instead of 0%). Still open:
-    forwards' and goalkeepers' points per game run a little low, so averages
-    are ~2.5% under.
+    1.11 (was 1.07; fringe players now get ~10% instead of 0%).
+    Also done (25 Dec), forwards' points: the bonus table borrowed rare cells
+    from a goal-blind average and underestimated bonus even given the real
+    events (forwards 0.44 vs 0.71); it now borrows from the same goals and
+    assists first, smoothing 5, plus a saves bucket for keepers. Assists are
+    shared by how often FPL credits each position relative to xA (forwards
+    ~1.5x: FPL counts rebounds and won penalties). GW11-16: forwards 4.30 per
+    60+ game vs real 4.81 (was ~4.0), forward assists exact, average 1.33 vs
+    real 1.35. Not changed on purpose: a goal factor by position (forwards
+    swung 0.79 to 0.97 in six weeks, mostly luck) and goalkeepers (low on
+    GW4-10, high on GW11-16, so noise). Forwards' remaining goal gap is mostly
+    GW11-16 having more xG (1.63 per team per match vs ~1.48 before).
 15. **Open:** `shadow_review` scores only the V1 lock and the V3 shadow. When
     the account plays a third team (GW17, the simulator's XI), score it by hand
     or extend the review.
