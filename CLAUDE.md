@@ -2,7 +2,7 @@
 
 Read this whole file before doing anything. It covers the project's history,
 its rules, its current state, and what to do next. Last updated 25 Dec 2026,
-after GW16, 2026-27 season.
+after the GW17 lock, 2026-27 season.
 GW17 deadline: Sat 26 Dec 11:00 UTC (16:00 Pakistan time). Then GW18 on
 Tue 29 Dec 18:00 UTC and GW19 on Fri 1 Jan 18:30 UTC.
 
@@ -156,6 +156,18 @@ Two data gotchas already handled:
   It refuses if the gameweek isn't `is_next`, if the deadline has passed, or if
   a lock already exists.
 - `show_squad.py` prints a lock. With no `--gameweek` it shows the latest.
+- `src/simulation/simulate_squad.py` (added 25 Dec, display only, writes
+  nothing) plays the next gameweek 10,000 times with the Monte Carlo
+  simulator (`simulate_gameweek.py`) for the GW lock, or the synced squad if
+  there is no lock. It prints each player's average and 80% range, the team
+  total after automatic subs, captain options, bench orders, and a starting
+  XI check (best XI and captain by simulated average). The simulator uses
+  V3's playing time and rates, team strength from past xG, and fits
+  everything on finished matches only. `backtest_simulation.py`
+  (settings chosen on GW4-10, tested on GW11-16): player MAE 1.07 vs V1
+  1.33 and V3 1.07; its ranges beat a last-8-scores baseline every week,
+  but the 80% range held only 76% of real scores, averages ran ~6% low, and
+  team-strength ratings are weak (goals correlation 0.23).
 - `weekly_report.py` reviews the previous gameweek and prints next week's
   captain and transfers. It errors if the previous gameweek has no lock.
 - `transfer_selector.py` holds the shared transfer ILP used by the suggester,
@@ -199,6 +211,7 @@ The routine, the day before a deadline:
 | 14 | V1 locked 5 Dec 10:34 UTC, 26 min before the deadline. The AI suggested Tavernier → Barnes, but the lock was made from the pre-transfer squad and the owner didn't make the transfer, so the account matches the lock: no transfer. Captain Groß, VC De Cuyper, Tavernier on the bench. Predicted 58.88. The owner questioned selling Tavernier rather than Rogers; the suggestion was a 0.18 xPts near-tie, decided by V1 ignoring the opponent. This led to the close-call check, the hit check, V3 and `shadow_pick`. V3 shadow pick: Barcola → Barnes, captain Barnes, predicted 64.75. **Just before the deadline (15:5x Pakistan time) the owner switched the account to the V3 shadow pick:** Barcola → Barnes, captain Barnes, VC Groß. `account_squad.txt` was updated and re-synced at 10:59 UTC. So GW14 is **not a clean V1 week**: the V1 lock stays as the record of V1's decision, the account played V3, and `shadow_review` scores both. In `human_vs_ai.csv` it is `clean_ai_lock = no`. **Actual: V3 pick 46 (the account), V1 lock 44.** Human team scored 48. |
 | 15 | **Not locked:** the deadline passed before `LOCK` was confirmed. V1 suggested Van Hecke → Saliba; the owner rejected it because Saliba had played 1 of the last 14 matches and V1 ignores missed matches. The account made no transfer and kept its GW14 team (captain Barnes, VC Groß). The V3 shadow pick (first version) is saved. **Actual 36** (captain Barnes 3; Rogers 10 on the bench). Human team scored 45. |
 | 16 | **Not locked:** the routine wasn't run (only a fetch on 19 Dec). The account kept the same team, captain Barnes. **Actual 99** (Barnes (C) 18, doubled to 36; De Cuyper 14; Haaland 13). Human team scored 69. With no transfers in GW15 and GW16, the account should have 3 free transfers for GW17; check the app. |
+| 17 | V1 locked 25 Dec 18:09 UTC, about 17h before the deadline. **Not a clean V1 week.** V1 suggested Evanilson → Calvert-Lewin, Van Hecke → Hume, Tavernier → B.Fernandes (3 FT, no hit). The owner made the first two but rejected Fernandes ("one game wonder") and made Davis → Silva (Bournemouth DEF, 5.3) instead, chosen as the best non-Fernandes third move by both models. Bank 4.3. The lock is V1's XI and captain for that squad: 5-3-2, captain Haaland, VC Barnes, predicted 67.1. **The account plays the Monte Carlo simulator's XI instead** (owner's choice, 25 Dec): 3-4-3 with Rushworth; De Cuyper, Hume, Silva; Gibbs-White, Barnes, Groß, Rogers; Haaland, Calvert-Lewin, Barry; captain Gibbs-White, VC Calvert-Lewin; bench Verbruggen, Mukiele, Tavernier, Pau. Simulated average 57.7 vs 55.7 for the locked XI. V3 shadow pick (with Fernandes, captain Fernandes) is saved. After the gameweek, score all three: the played XI, the V1 lock and the V3 shadow. Confirm with the owner what was actually set in the app. |
 
 Files in `data/processed/decisions/` as of 27 Nov: `current_squad.csv`
 (synced 27 Nov, includes Barcola); `gw11_review_v1`, `gw11_summary_v1`;
@@ -265,17 +278,24 @@ Checked against the files on 20 Nov:
 12. V1 ignores the opponent for goals and assists (see section 4). V3 tests
     the fix.
 13. Done (5 Dec): `shadow_review.py` scores shadow picks.
+14. **Open:** the simulator gives regulars a 98-100% chance of playing, which
+    is overconfident and the main reason its ranges are too narrow. Fix it as
+    a new setting, chosen on GW4-10 and tested on GW11+.
+15. **Open:** `shadow_review` scores only the V1 lock and the V3 shadow. When
+    the account plays a third team (GW17, the simulator's XI), score it by hand
+    or extend the review.
 
 Before trusting anything above, check which files actually exist and contain
 these changes. Code given in chat has sometimes not been saved to disk.
 
 ## 8. What to do next
 
-**First, the weekly routine.** GW15 and GW16 are recorded (not locked). Run
-the routine for GW17 (deadline Sat 26 Dec 11:00 UTC). Three gameweeks fall in
-a week (GW17, GW18, GW19), so start each one the evening before. The plan is
-for the account to follow V1, with the new V3 as the shadow; switching is the
-owner's call and should be recorded.
+**First, the weekly routine.** GW17 is locked (see section 6). Next is GW18
+(deadline Tue 29 Dec 18:00 UTC, 23:00 Pakistan time, 1 free transfer), then
+GW19 (Fri 1 Jan 18:30 UTC), so start each one the evening before. The plan is
+for the account to follow V1, with V3 as the shadow and `simulate_squad` as a
+second opinion on the XI and captain; any switch is the owner's call and must
+be recorded.
 Nothing below should get in its way.
 
 **Content** (weekly shorts): a squad reveal before each deadline, using the
