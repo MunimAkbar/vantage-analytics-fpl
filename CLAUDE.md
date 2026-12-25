@@ -167,15 +167,22 @@ Two data gotchas already handled:
   everything on finished matches only. `backtest_simulation.py` (settings
   chosen on GW4-10, tested on GW11-16): player MAE 1.11 vs V1 1.33 and V3
   1.07; its ranges beat a last-8-scores baseline every week, and the 80%
-  range held 79% of real scores. Team strength (season xG for and against,
-  shrunk to the league average): predicted goals correlate 0.39 with real
-  team xG on GW11-16 (0.23 with goals, which are very random), against a
-  ceiling of 0.58 / 0.33 for ratings fitted on the whole season. Tested on
-  25 Dec and not adopted: decay, opponent adjustment, FDR blends, other
-  shrinkage (no robust gain; FPL's own team strengths are empty this season).
-  The weak spot is early season (0.17 on GW4-10, 3-9 matches per team); a
-  last-season prior would fix it but needs 2025-26 data, which the archive
-  (2020-21 to 2024-25) lacks. Worth adding before next season.
+  range held 79% of real scores. Team strength: season xG for and against,
+  starting from last season's strength (`team_priors.py`, added 26 Dec):
+  last season counts as 20 matches and keeps 90% of its gap to average;
+  promoted teams start from the average of the relegated ones. Settings
+  chosen on 2024-25 (prior from 2023-24): GW2-10 correlation with real team
+  xG 0.31 -> 0.46. This season (prior from 2025-26): GW2-10 0.13 -> 0.27,
+  GW11-16 0.39 -> 0.44 (ceiling 0.58 for ratings fitted on the whole season;
+  goals are far more random, 0.24). Gains vary a lot week to week (20
+  team-matches each). Tested on 25 Dec and not adopted: decay, opponent
+  adjustment, FDR blends (FPL's own team strengths are empty this season).
+  Last season's data lives in `data/raw/team_priors/` (git-ignored), NOT
+  `data/raw/historical/`, so V2's training seasons don't change. **Each new
+  season**, run `python -m src.simulation.team_priors --fetch 2026-27` (the
+  season just finished) before GW1; without it the tools print a warning and
+  fall back to league-average ratings. Note `fetch_historical_data.py`
+  contains feature code, not the downloader (the original was never saved).
 - `weekly_report.py` reviews the previous gameweek and prints next week's
   captain and transfers. It errors if the previous gameweek has no lock.
 - `transfer_selector.py` holds the shared transfer ILP used by the suggester,
