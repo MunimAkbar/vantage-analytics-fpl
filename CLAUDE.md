@@ -366,6 +366,20 @@ review and `human_vs_ai.csv`. Keep the owner's screenshots out of the repo.
    record including the misses; V1 vs V2 vs human; a methodology page; and a
    transfer helper where a visitor types their 15 players, budget and free
    transfers. Label everything as experimental.
+   **Built (26 Dec), not yet run in Streamlit:** `app/streamlit_app.py`, run
+   with `streamlit run app/streamlit_app.py`. `app/data.py` reads only
+   committed files (`exports/predictions/`, `data/records/`), never
+   `data/raw`, `data/processed` or the FPL API. Pages: this week (latest V1
+   lock, plus `gw{N}_account_team.csv` once `shadow_review` saves it), track
+   record (`human_vs_ai.csv`, running totals, notes), predicted vs actual (the
+   saved summaries; V2 isn't shown, it has no live predictions after GW4), how
+   it works, and the transfer helper (the real transfer ILP and XI selector,
+   players costed at today's price, so visitors' budgets ignore sell prices).
+   Tested outside Streamlit: on the pre-transfer GW17 squad the helper gives
+   the same plan as `suggest_transfers` (68.09). Streamlit is **not** in
+   `requirements.txt` or the venv yet: check with `pip install streamlit
+   --dry-run` that it doesn't change the pinned pandas 3.0.5 (V2's model file
+   needs it); if it does, use a separate venv for the app.
 3. **Deploy to Streamlit Community Cloud** (free, public repo, about 1 GB of
    memory, sleeps after 12 idle hours). Commit only the small derived files the
    app needs, never `data/raw` or `data/processed`.
