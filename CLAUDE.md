@@ -197,13 +197,16 @@ Two data gotchas already handled:
   captain and transfers. It errors if the previous gameweek has no lock.
 - `transfer_selector.py` holds the shared transfer ILP used by the suggester,
   the report and the transfers backtest.
+- `src/export/export_predictions.py` (added 26 Dec) writes the prediction
+  contract for the app (see section 8, item 1). Run it after the predictions.
 
 The routine, the day before a deadline:
 
 1. Fetch **with `--player-history`**, clean, `build_features`, `xpts_v1`.
    Without the flag, the per-player history files aren't refreshed and recent
    form stops at the last full fetch (this happened before GW11). The full
-   fetch takes about 20 minutes.
+   fetch takes about 20 minutes. Then run `xpts_v3` and
+   `python -m src.export.export_predictions`, and commit the new exports.
 2. Check `gameweeks.csv` shows the right `is_next` gameweek, and that the
    maximum `gameweek_id` in `player_history.csv` is the gameweek just played.
 3. Update `account_squad.txt` to match the app (`name, price, club`, sell
@@ -351,8 +354,14 @@ review and `human_vs_ai.csv`. Keep the owner's screenshots out of the repo.
 1. **Prediction contract.** One CSV per model per gameweek with these columns:
    `player_id, web_name, team_name, position, now_cost, xPts, p_start,
    next_opponent, next_fdr, fixture_run_difficulty, model_version, gameweek,
-   generated_at_utc`. Write an exporter that produces it from V1 and V2. The
-   app reads only this file, so models can change without touching the UI.
+   generated_at_utc`. The app reads only this file, so models can change
+   without touching the UI. **Done (26 Dec):** `src/export/export_predictions.py`
+   writes `exports/predictions/gw{N}_{model}.csv` (committed; outside `data/`).
+   It skips a model whose predictions are for another gameweek or were saved
+   after the deadline, and never overwrites without `--force`.
+   `generated_at_utc` is the predictions file's save time. GW17: V1 and V3
+   exported (686 players each); V2 skipped, its predictions are still for GW3.
+   To include V2, add `xpts_v2 --predict` to the routine.
 2. **Streamlit MVP**, read-only: this week's AI squad and captain; the track
    record including the misses; V1 vs V2 vs human; a methodology page; and a
    transfer helper where a visitor types their 15 players, budget and free
