@@ -155,45 +155,122 @@ FPL's unofficial public API. This app shows saved files only and never calls tha
 """)
 
 
+SQUAD_SHAPE = {"GK": 2, "DEF": 5, "MID": 5, "FWD": 3}
+POS_NAMES = {"GK": "Goalkeepers", "DEF": "Defenders", "MID": "Midfielders", "FWD": "Forwards"}
+
+
+@st.cache_data(max_entries=20)
+def load_predictions(path: str, modified: float) -> pd.DataFrame:
+    """One model's export, read once per file version (modified time is the cache key)."""
+    preds = pd.read_csv(path)
+    preds["label"] = (preds.web_name + " · " + preds.team_name + " · £"
+                      + preds.now_cost.map("{:.1f}".format) + "m")
+    return preds
+
+
+@st.cache_data(max_entries=500)
+def suggest(path: str, modified: float, squad_ids: tuple[int, ...], bank: float, free: int):
+    """The transfer ILP and XI selector for one squad. Identical requests are served
+    from the cache, so repeated clicks don't rerun the optimizer."""
+    from src.optimization.lineup_selector import select_starting_xi
+    from src.optimization.transfer_selector import select_squad_with_transfers
+    preds = load_predictions(path, modified)
+    squad = preds[preds.player_id.isin(squad_ids)]
+    pool = preds.assign(key=preds.player_id.astype(str))
+    new, made, hits = select_squad_with_transfers(
+        pool, set(map(str, squad_ids)), free, budget=round(squad.now_cost.sum() + bank, 1), name_col="key")
+    xi, bench = select_starting_xi(new)
+    return new, made, hits, xi, bench
+
+
+def ai_squad_ids() -> list[int]:
+    """The AI account's latest 15: the played team if saved, else the lock."""
+    locks = data.lock_files()
+    if not locks:
+        return []
+    gw = max(locks)
+    team = data.account_team(gw)
+    return (team if team is not None else data.load_lock(gw)).player_id.astype(int).tolist()
+
+
+def fill_from_ai(preds: pd.DataFrame) -> None:
+    ids = set(ai_squad_ids())
+    for pos in SQUAD_SHAPE:
+        st.session_state[f"pick_{pos}"] = preds[(preds.position == pos) & preds.player_id.isin(ids)].player_id.tolist()
+
+
+def clear_picks() -> None:
+    for pos in SQUAD_SHAPE:
+        st.session_state[f"pick_{pos}"] = []
+
+
 def page_transfer_helper():
     st.header("Transfer helper")
-    st.write("Pick your 15 players, your budget and free transfers. The optimizer suggests the "
-             "transfers with the most predicted points, using the same code the AI uses.")
+    st.write("Pick your 15 players, your money in the bank and your free transfers. The optimizer "
+             "suggests the transfers with the most predicted points, using the same code the AI uses.")
     models = {m: data.prediction_files(m) for m in ("v1", "v3", "v2")}
     models = {m: f for m, f in models.items() if f}
     if not models:
         st.info("No predictions have been published yet.")
         return
-    model = st.radio("Model", list(models), horizontal=True, format_func=str.upper)
+    model = st.segmented_control("Model", list(models), default=list(models)[0], format_func=str.upper,
+                                 key="helper_model", persist_state="session") or list(models)[0]
     gw = max(models[model])
-    preds = pd.read_csv(models[model][gw])
+    path = models[model][gw]
+    modified = path.stat().st_mtime
+    preds = load_predictions(str(path), modified)
     st.caption(f"{model.upper()} predictions for GW{gw}, generated "
                f"{preds.generated_at_utc.iloc[0][:16].replace('T', ' ')} UTC.")
-    preds["label"] = preds.apply(lambda r: f"{r.web_name} ({r.team_name}, {r.position}, £{r.now_cost}m)", axis=1)
-    labels = preds.sort_values(["position", "web_name"])["label"].tolist()
-    picked = st.multiselect("Your 15 players", labels, max_selections=15)
-    c1, c2 = st.columns(2)
-    bank = c1.number_input("Money in the bank (£m)", min_value=0.0, max_value=100.0, value=0.0, step=0.1)
-    free = c2.number_input("Free transfers", min_value=0, max_value=5, value=1)
-    squad = preds[preds.label.isin(picked)]
+
+    with st.container(horizontal=True):
+        st.button("Start from the AI's team", icon=":material/smart_toy:", on_click=fill_from_ai, args=(preds,),
+                  help="Fills in the AI account's 15 players, so you only change the ones that differ.")
+        st.button("Clear", icon=":material/delete:", on_click=clear_picks)
+
+    by_price = preds.sort_values(["now_cost", "web_name"], ascending=[False, True])
+    labels = preds.set_index("player_id")["label"].to_dict()
+    picked: list[int] = []
+    for row in (("GK", "DEF"), ("MID", "FWD")):
+        for col, pos in zip(st.columns(2), row):
+            need = SQUAD_SHAPE[pos]
+            options = by_price[by_price.position == pos].player_id.tolist()
+            st.session_state.setdefault(f"pick_{pos}", [])
+            # Keep only this position's players that this model knows: a player can
+            # leave the game or change position between weeks, which would break the box.
+            allowed = set(options)
+            st.session_state[f"pick_{pos}"] = [int(p) for p in st.session_state[f"pick_{pos}"] if p in allowed][:need]
+            with col:
+                chosen = st.multiselect(
+                    f"{POS_NAMES[pos]} ({len(st.session_state[f'pick_{pos}'])} of {need})", options,
+                    format_func=labels.get, max_selections=need, key=f"pick_{pos}", persist_state="session",
+                    placeholder="Type a name or club…")
+            picked += chosen
+
+    squad = preds[preds.player_id.isin(picked)]
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        bank = st.number_input("Money in the bank (£m)", min_value=0.0, max_value=100.0, value=0.0, step=0.1,
+                               key="helper_bank", persist_state="session")
+        free = st.number_input("Free transfers", min_value=0, max_value=5, value=1, key="helper_free",
+                               persist_state="session")
     if not picked:
-        st.info("Start typing a player's name to add him. You need 2 GK, 5 DEF, 5 MID and 3 FWD.")
+        st.info("Type in each box to find players, or start from the AI's team and swap the ones that differ.")
         return
     problems = data.check_squad(squad)
+    st.caption(f"{len(squad)} of 15 picked · squad value £{squad.now_cost.sum():.1f}m · "
+               f"budget £{squad.now_cost.sum() + bank:.1f}m")
     if problems:
         for p in problems:
             st.warning(p)
         return
     st.caption("Your players are costed at today's price, so the budget is their value plus the bank. "
                "Real sell prices in the app can be lower.")
-    if not st.button("Suggest transfers", type="primary"):
+    if not st.button("Suggest transfers", type="primary", icon=":material/swap_horiz:"):
         return
-    from src.optimization.lineup_selector import select_starting_xi
-    from src.optimization.transfer_selector import select_squad_with_transfers
-    pool = preds.assign(key=preds.player_id.astype(str))
-    budget = squad.now_cost.sum() + bank
-    new, made, hits = select_squad_with_transfers(pool, set(squad.player_id.astype(str)), int(free),
-                                                  budget=round(budget, 1), name_col="key")
+    # Widget limits are only enforced in the browser, so check again before solving.
+    bank = min(max(float(bank), 0.0), 100.0)
+    free = min(max(int(free), 0), 5)
+    with st.spinner("Finding the best transfers…"):
+        new, made, hits, xi, bench = suggest(str(path), modified, tuple(sorted(int(p) for p in picked)), bank, free)
     out = squad[~squad.player_id.isin(new.player_id)].sort_values("position")
     inn = new[~new.player_id.isin(squad.player_id)].sort_values("position")
     if made == 0:
@@ -203,7 +280,6 @@ def page_transfer_helper():
         st.dataframe(pd.DataFrame({"Out": out.label.values, "Out pts": out.xPts.values,
                                    "In": inn.label.values, "In pts": inn.xPts.values}),
                      hide_index=True, width="stretch")
-    xi, bench = select_starting_xi(new)
     st.subheader("Best starting XI")
     st.write(f"Captain **{xi.iloc[0].web_name}**, vice-captain **{xi.iloc[1].web_name}**. "
              f"Predicted {xi.xPts.sum() + xi.iloc[0].xPts:.1f} (XI + captain).")
