@@ -380,6 +380,15 @@ review and `human_vs_ai.csv`. Keep the owner's screenshots out of the repo.
    saved summaries; V2 isn't shown, it has no live predictions after GW4), how
    it works, and the transfer helper (the real transfer ILP and XI selector,
    players costed at today's price, so visitors' budgets ignore sell prices).
+   Since 26 Dec the helper has one box per position (2/5/5/3, capped, labels
+   "name · club · £price", searchable by name or club), a "Start from the
+   AI's team" button (the played team if saved, else the lock) and Clear;
+   picks are keyed by player id and kept across pages and models
+   (`persist_state="session"`). Caching: `load_predictions` (by file and
+   modified time) and `suggest` (`st.cache_data(max_entries=500)`, keyed by
+   squad ids, bank, free transfers); bank and free transfers are re-clamped on
+   the server. GW17 test: first solve 0.45 s, repeat 0.04 s, same plan as
+   `suggest_transfers`.
    Tested outside Streamlit: on the pre-transfer GW17 squad the helper gives
    the same plan as `suggest_transfers` (68.09). Run in Streamlit 1.69 with
    its test runner (`streamlit.testing`, in a separate scratch venv): all five
