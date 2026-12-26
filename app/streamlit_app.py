@@ -50,14 +50,14 @@ def page_this_week():
     c2.metric("Vice-captain", xi[xi.is_vice_captain].iloc[0].web_name)
     c3.metric("Predicted (XI + captain)", f"{predicted:.1f}")
     st.subheader("Starting XI")
-    st.dataframe(squad_table(xi), hide_index=True, use_container_width=True)
+    st.dataframe(squad_table(xi), hide_index=True, width="stretch")
     st.subheader("Bench")
-    st.dataframe(squad_table(lock[lock.squad_role != "starting"]), hide_index=True, use_container_width=True)
+    st.dataframe(squad_table(lock[lock.squad_role != "starting"]), hide_index=True, width="stretch")
 
     played = data.account_team(gw)
     if played is not None:
         st.subheader("What the AI account actually played")
-        st.dataframe(played, hide_index=True, use_container_width=True)
+        st.dataframe(played, hide_index=True, width="stretch")
     else:
         st.caption("The team the account actually played appears here after the gameweek. "
                    "In some weeks the owner overrode the lock; the track record says which.")
@@ -81,7 +81,7 @@ def page_track_record():
     table = h[["gameweek", "ai_points", "human_points", "winner", "clean_ai_lock", "notes"]].rename(
         columns={"gameweek": "GW", "ai_points": "AI", "human_points": "Human", "winner": "Winner",
                  "clean_ai_lock": "Clean AI lock", "notes": "What happened"})
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.dataframe(table, hide_index=True, width="stretch")
 
 
 def page_models():
@@ -94,7 +94,7 @@ def page_models():
                  "scored the same way, before hits and without automatic substitutions.")
         st.dataframe(rec.rename(columns={"gameweek": "GW", "team": "Team", "predicted": "Predicted",
                                          "actual": "Actual", "error": "Actual - predicted"}).round(2),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, width="stretch")
         st.caption(f"Average error: {rec.error.mean():+.1f} points. V1 has predicted too high in most weeks.")
     st.subheader("Models")
     st.markdown(
@@ -154,6 +154,9 @@ def page_transfer_helper():
     bank = c1.number_input("Money in the bank (£m)", min_value=0.0, max_value=100.0, value=0.0, step=0.1)
     free = c2.number_input("Free transfers", min_value=0, max_value=5, value=1)
     squad = preds[preds.label.isin(picked)]
+    if not picked:
+        st.info("Start typing a player's name to add him. You need 2 GK, 5 DEF, 5 MID and 3 FWD.")
+        return
     problems = data.check_squad(squad)
     if problems:
         for p in problems:
@@ -177,13 +180,13 @@ def page_transfer_helper():
         st.subheader(f"{made} transfer(s), {hits} hit(s)" + (f" (-{4 * hits} pts)" if hits else ""))
         st.dataframe(pd.DataFrame({"Out": out.label.values, "Out pts": out.xPts.values,
                                    "In": inn.label.values, "In pts": inn.xPts.values}),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, width="stretch")
     xi, bench = select_starting_xi(new)
     st.subheader("Best starting XI")
     st.write(f"Captain **{xi.iloc[0].web_name}**, vice-captain **{xi.iloc[1].web_name}**. "
              f"Predicted {xi.xPts.sum() + xi.iloc[0].xPts:.1f} (XI + captain).")
     st.dataframe(xi[["web_name", "team_name", "position", "xPts", "next_opponent"]], hide_index=True,
-                 use_container_width=True)
+                 width="stretch")
     st.caption("Bench: " + ", ".join(bench.web_name))
 
 
