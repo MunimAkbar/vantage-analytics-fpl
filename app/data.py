@@ -55,6 +55,27 @@ def account_team(gameweek: int, folder: Path = RECORDS) -> pd.DataFrame | None:
     return pd.read_csv(p) if p.exists() else None
 
 
+def decision_note(gameweek: int, folder: Path = RECORDS) -> str | None:
+    """A plain-English note on how a week's decision was made (decision_notes.csv)."""
+    p = folder / "decision_notes.csv"
+    if not p.exists():
+        return None
+    notes = pd.read_csv(p).set_index("gameweek")["note"]
+    return notes.get(gameweek)
+
+
+def formation(team: pd.DataFrame) -> str:
+    xi = team[team.squad_role == "starting"]["position"].value_counts()
+    return "-".join(str(int(xi.get(p, 0))) for p in ("DEF", "MID", "FWD"))
+
+
+def same_team(a: pd.DataFrame, b: pd.DataFrame) -> bool:
+    """Same XI and captain (bench order not compared). Same rule as shadow_review."""
+    xi = lambda d: set(d.loc[d["squad_role"] == "starting", "player_id"])
+    cap = lambda d: set(d.loc[d["is_captain"].astype(bool), "player_id"])
+    return xi(a) == xi(b) and cap(a) == cap(b)
+
+
 def head_to_head(folder: Path = RECORDS) -> pd.DataFrame:
     """human_vs_ai.csv with running totals."""
     df = pd.read_csv(folder / "human_vs_ai.csv").sort_values("gameweek").reset_index(drop=True)

@@ -32,6 +32,25 @@ def squad_table(df: pd.DataFrame) -> pd.DataFrame:
                  "predicted_xPts": "Predicted pts", "role": "Armband"})
 
 
+def show_team(team: pd.DataFrame) -> None:
+    """Armbands, formation, V1's predicted total, then the XI and bench tables."""
+    order = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
+    xi = team[team.squad_role == "starting"].sort_values("position", key=lambda s: s.map(order), kind="stable")
+    bench = team[team.squad_role != "starting"]
+    ordered = "bench_order" in bench
+    bench = bench.sort_values("bench_order") if ordered else bench.sort_values(
+        "position", key=lambda s: s.map(order), kind="stable")
+    cap = xi[xi.is_captain.astype(bool)].iloc[0]
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Captain", cap.web_name)
+    c2.metric("Vice-captain", xi[xi.is_vice_captain.astype(bool)].iloc[0].web_name)
+    c3.metric("Formation", data.formation(team))
+    c4.metric("V1 predicted (XI + captain)", f"{xi.predicted_xPts.sum() + cap.predicted_xPts:.1f}")
+    st.dataframe(squad_table(xi), hide_index=True, width="stretch")
+    st.caption(("Bench, in order: " if ordered else "Bench (the lock sets no order): ")
+               + ", ".join(bench.web_name))
+
+
 def page_this_week():
     locks = data.lock_files()
     if not locks:
@@ -39,27 +58,30 @@ def page_this_week():
         return
     gw = max(locks)
     lock = data.load_lock(gw)
-    st.header(f"Gameweek {gw}: the AI's locked team (V1)")
     stamp = pd.to_datetime(lock["decision_timestamp_utc"].iloc[0])
-    st.caption(f"Locked {stamp:%a %d %b %Y, %H:%M} UTC, before the deadline. Lock files are never edited.")
-    xi = lock[lock.squad_role == "starting"]
-    cap = xi[xi.is_captain].iloc[0]
-    predicted = xi.predicted_xPts.sum() + cap.predicted_xPts
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Captain", cap.web_name)
-    c2.metric("Vice-captain", xi[xi.is_vice_captain].iloc[0].web_name)
-    c3.metric("Predicted (XI + captain)", f"{predicted:.1f}")
-    st.subheader("Starting XI")
-    st.dataframe(squad_table(xi), hide_index=True, width="stretch")
-    st.subheader("Bench")
-    st.dataframe(squad_table(lock[lock.squad_role != "starting"]), hide_index=True, width="stretch")
-
     played = data.account_team(gw)
+    note = data.decision_note(gw)
+
     if played is not None:
-        st.subheader("What the AI account actually played")
-        st.dataframe(played, hide_index=True, width="stretch")
+        played = played.merge(lock[["player_id", "now_cost"]], on="player_id", how="left")
+        st.header(f"Gameweek {gw}: the team the AI account played")
+        if data.same_team(played, lock):
+            st.caption("Exactly the V1 lock below.")
+        else:
+            st.caption("Different from the V1 lock: the owner changed it before the deadline. "
+                       "Both are shown, and the week is not counted as a clean AI lock.")
+        if note:
+            st.info(note)
+        show_team(played)
+        st.subheader("V1's locked decision")
     else:
-        st.caption("The team the account actually played appears here after the gameweek. "
+        st.header(f"Gameweek {gw}: the AI's locked team (V1)")
+        if note:
+            st.info(note)
+    st.caption(f"Locked {stamp:%a %d %b %Y, %H:%M} UTC, before the deadline. Lock files are never edited.")
+    show_team(lock)
+    if played is None:
+        st.caption("The team the account actually played appears here after the deadline. "
                    "In some weeks the owner overrode the lock; the track record says which.")
 
 
