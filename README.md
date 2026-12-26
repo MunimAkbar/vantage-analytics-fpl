@@ -2,6 +2,8 @@
 
 An FPL decision-making system that manages a real squad for the full 2026-27 Premier League season, competing head-to-head against a human-managed team. The AI makes the decisions (transfers, starting XI, captain); the owner copies them into a real FPL account by hand, because FPL has no public API for making transfers.
 
+🌐 **Live app: [vantage-analytics-fpl.streamlit.app](https://vantage-analytics-fpl.streamlit.app/)**: this week's AI team, the full track record (misses included), predicted vs actual, and a transfer helper for your own squad. Experimental, read-only, updated when new results are pushed.
+
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
 > 📌 **Live Season Status (25 Dec 2026):** GW16 is complete. **GW15 and GW16 were not locked**: the account kept its GW14 team both weeks. **AI vs human, GW11 to GW16: AI 337, human 293 (3 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
