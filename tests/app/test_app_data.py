@@ -26,6 +26,16 @@ class AppDataTest(unittest.TestCase):
         rec = data.prediction_record()
         self.assertFalse(rec.duplicated(["gameweek", "team"]).any())
 
+    def test_gw17_played_team_is_the_simulator_xi(self):
+        played = data.account_team(17)
+        lock = data.load_lock(17)
+        self.assertEqual(data.formation(played), "3-4-3")
+        self.assertEqual(data.formation(lock), "5-3-2")
+        self.assertFalse(data.same_team(played, lock))
+        self.assertEqual(played[played.is_captain].web_name.item(), "Calvert-Lewin")
+        self.assertIn("Monte Carlo", data.decision_note(17))
+        self.assertIsNone(data.decision_note(1))
+
     def test_v1_exports_found(self):
         self.assertTrue(data.prediction_files("v1"))
 
