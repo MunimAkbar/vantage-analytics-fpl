@@ -1,0 +1,8 @@
+# Public app settings (Streamlit Community Cloud reads this file).
+
+[client]
+# Visitors see only the error type and a generic message, never tracebacks,
+# file paths or code. Full errors still go to the app's log on Streamlit Cloud.
+showErrorDetails = "type"
+# Hide the developer menu items (rerun, settings, clear cache) from visitors.
+toolbarMode = "viewer"
