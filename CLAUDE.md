@@ -7,6 +7,8 @@ GW17 deadline: Sat 26 Dec 11:00 UTC (16:00 Pakistan time). Then GW18 on
 Tue 29 Dec 18:00 UTC and GW19 on Fri 1 Jan 18:30 UTC.
 
 Repo: https://github.com/MunimAkbar/vantage-analytics-fpl (public)
+Live app: https://vantage-analytics-fpl.streamlit.app/ (Streamlit Community
+Cloud, deployed from `main`, `app/streamlit_app.py`, Python 3.13)
 The owner works on Windows, in PowerShell, with a Python venv, at
 `D:\WorkANDProjects\vantage-analytics`.
 
@@ -388,6 +390,14 @@ review and `human_vs_ai.csv`. Keep the owner's screenshots out of the repo.
 3. **Deploy to Streamlit Community Cloud** (free, public repo, about 1 GB of
    memory, sleeps after 12 idle hours). Commit only the small derived files the
    app needs, never `data/raw` or `data/processed`.
+   **Done (26 Dec):** live at https://vantage-analytics-fpl.streamlit.app/.
+   A fresh clone with no `data/raw` or `data/processed` ran all five pages
+   with no errors before deploying. It redeploys on every push, but its data
+   only changes when new records and exports are committed, so push after
+   each routine step. `.streamlit/config.toml` hides tracebacks from visitors
+   (`showErrorDetails = "type"`) and the developer menu (`toolbarMode =
+   "viewer"`). This repo commits with the GitHub noreply email (set in
+   `.git/config`, not globally); older commits keep the old address.
 4. **Weekly GitHub Actions job** to refresh and publish the predictions file.
    Cache FPL responses: the API is unofficial and undocumented, so never call it
    per visitor. No Premier League logos.
