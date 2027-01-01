@@ -2,7 +2,7 @@
 
 Read this whole file before doing anything. It covers the project's history,
 its rules, its current state, and what to do next. Last updated 1 Jan 2027,
-before the GW19 lock, 2026-27 season.
+after the GW19 lock, 2026-27 season.
 GW19 deadline: Fri 1 Jan 18:30 UTC (23:30 Pakistan time). Then GW20 on
 Tue 5 Jan 18:00 UTC and GW21 on Sat 16 Jan 11:00 UTC.
 
@@ -248,7 +248,7 @@ both scores against the FPL API).
 | 16 | **Not locked:** the routine wasn't run (only a fetch on 19 Dec). The account kept the same team, captain Barnes. **Actual 99** (Barnes (C) 18, doubled to 36; De Cuyper 14; Haaland 13). Human team scored 69. With no transfers in GW15 and GW16, the account should have 3 free transfers for GW17; check the app. |
 | 17 | V1 locked 25 Dec 18:09 UTC, about 17h before the deadline. **Not a clean V1 week.** V1 suggested Evanilson → Calvert-Lewin, Van Hecke → Hume, Tavernier → B.Fernandes (3 FT, no hit). The owner made the first two but rejected Fernandes ("one game wonder") and made Davis → Silva (Bournemouth DEF, 5.3) instead, chosen as the best non-Fernandes third move by both models. Bank 4.3. The lock is V1's XI and captain for that squad: 5-3-2, captain Haaland, VC Barnes, predicted 67.1. **The account plays the Monte Carlo simulator's XI instead** (owner's choice, 25 Dec): 3-4-3 with Rushworth; De Cuyper, Hume, Silva; Gibbs-White, Barnes, Groß, Rogers; Haaland, Calvert-Lewin, Barry; captain Calvert-Lewin, VC Haaland (the owner first set Gibbs-White (C) / Calvert-Lewin (VC), then switched on 25 Dec after the simulator's forward fix ranked Calvert-Lewin and Haaland ahead; all three were within noise); bench Verbruggen, Mukiele, Tavernier, Pau. Simulated average 57.7 vs 55.7 for the locked XI (before the 25 Dec simulator fixes). V3 shadow pick (with Fernandes, captain Fernandes) is saved. After the gameweek, score all three: the played XI, the V1 lock and the V3 shadow. **Confirmed from FPL's public picks (26 Dec):** the app team is exactly this 3-4-3, captain Calvert-Lewin, VC Haaland, bench in that order, no hits, no chip; saved to `data/records/gw17_account_team.csv`. **Actual: account 48, V1 lock 63, V3 shadow 63.** The switch cost 15 points: captain Calvert-Lewin 2 vs Haaland 12, and Verbruggen 7 and Mukiele 6 on the bench. Human team scored 76. |
 | 18 | Midweek round. **Not locked:** the routine wasn't run, and there is no V3 shadow pick or export. The account kept its GW17 team and XI, captain Calvert-Lewin (6, doubled to 12), no transfer. **Actual 74** (Rogers 16, Barnes 15, Silva 9, Gibbs-White 9). Human team scored 52. `gw18_account_team.csv` has no predictions, so its summary (predicted 0) is deliberately not in `data/records/`, where the app would show it. |
-| 19 | **In progress (1 Jan).** Synced with bank 4.5 and sell prices worked out from FPL purchase prices (budget 101.0), 2 free transfers. V1 suggests Rogers → B.Fernandes and Tavernier → Szoboszlai (selling Barry instead of Rogers is only 0.05 worse). V3 shadow pick saved: Barry → Isak, Tavernier → Szoboszlai, captain Gibbs-White. |
+| 19 | V1 locked 1 Jan 07:18 UTC, about 11h before the deadline. Synced with bank 4.5 and sell prices worked out from FPL purchase prices (budget 101.0), 2 free transfers. V1 suggested Rogers → B.Fernandes and Tavernier → Szoboszlai (selling Barry instead of Rogers was only 0.05 worse). **The owner made only Tavernier → Szoboszlai**, which V1, V3 and the simulator all liked; bank 4.2, 1 free transfer saved. The lock is V1's XI for that squad: 4-4-2, captain Haaland, VC Calvert-Lewin, predicted 67.57. Simulated average 59.1 (V1's full plan 59.4, V3's plan 60.5, each with V1's XI). After the deadline, check with `--account-entry` that the app team matches the lock. V3 shadow pick saved: Barry → Isak, Tavernier → Szoboszlai, captain Gibbs-White. |
 
 Files in `data/processed/decisions/` as of 27 Nov: `current_squad.csv`
 (synced 27 Nov, includes Barcola); `gw11_review_v1`, `gw11_summary_v1`;
@@ -341,9 +341,9 @@ these changes. Code given in chat has sometimes not been saved to disk.
 
 ## 8. What to do next
 
-**First, the weekly routine.** GW19 is next (deadline Fri 1 Jan 18:30
-UTC, 23:30 Pakistan time, 2 free transfers; see section 6), then GW20
-(Tue 5 Jan 18:00 UTC), so start it the evening before. The plan is
+**First, the weekly routine.** GW19 is locked (see section 6). Next is GW20
+(deadline Tue 5 Jan 18:00 UTC, 23:00 Pakistan time, 2 free transfers), so
+start it the evening before. The plan is
 for the account to follow V1, with V3 as the shadow and `simulate_squad` as a
 second opinion on the XI and captain; any switch is the owner's call and must
 be recorded.

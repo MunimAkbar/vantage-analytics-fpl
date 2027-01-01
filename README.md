@@ -6,7 +6,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (1 Jan 2027):** GW18 is complete. **GW18 was not locked**: the account kept its GW17 team. **AI vs human, GW11 to GW18: AI 459, human 421 (4 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (1 Jan 2027):** GW18 is complete. **GW18 was not locked**: the account kept its GW17 team. **GW19 is locked** (captain Haaland). **AI vs human, GW11 to GW18: AI 459, human 421 (4 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
