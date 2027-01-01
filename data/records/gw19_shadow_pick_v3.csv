@@ -1,0 +1,16 @@
+gameweek,model_version,made_at_utc,player_id,web_name,team_name,position,now_cost,predicted_xPts,squad_role,is_captain,is_vice_captain,transferred_in,hits
+19,v3,2027-01-01T07:03:56.284931+00:00,115,De Cuyper,Brighton,DEF,5.9,5.85,starting,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,534,Hume,Sunderland,DEF,4.2,4.9,starting,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,566,Silva,Bournemouth,DEF,5.3,4.55,starting,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,533,Mukiele,Sunderland,DEF,5.3,4.11,bench,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,34,Pau,Aston Villa,DEF,4.4,3.15,bench,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,411,Haaland,Man City,FWD,15.9,5.98,starting,False,True,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,379,Isak,Liverpool,FWD,9.0,5.89,starting,False,False,True,0
+19,v3,2027-01-01T07:03:56.284931+00:00,346,Calvert-Lewin,Leeds,FWD,6.6,5.8,starting,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,109,Verbruggen,Brighton,GK,5.0,3.61,starting,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,110,Rushworth,Coventry City,GK,4.4,2.8,bench,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,480,Gibbs-White,Nott'm Forest,MID,7.9,6.1,starting,True,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,124,Groß,Brighton,MID,6.4,5.63,starting,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,368,Szoboszlai,Liverpool,MID,6.9,5.03,starting,False,False,True,0
+19,v3,2027-01-01T07:03:56.284931+00:00,453,Barnes,Newcastle,MID,6.8,4.95,starting,False,False,False,0
+19,v3,2027-01-01T07:03:56.284931+00:00,40,Rogers,Chelsea,MID,8.2,3.78,bench,False,False,False,0

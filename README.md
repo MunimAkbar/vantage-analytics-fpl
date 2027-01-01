@@ -6,7 +6,7 @@ An FPL decision-making system that manages a real squad for the full 2026-27 Pre
 
 > **The Experiment:** Can a strictly leak-free, data-driven pipeline — combining predictive modeling, integer linear programming (ILP), and walk-forward validation — outperform an experienced human FPL manager over 38 Gameweeks?
 >
-> 📌 **Live Season Status (25 Dec 2026):** GW16 is complete. **GW15 and GW16 were not locked**: the account kept its GW14 team both weeks. **AI vs human, GW11 to GW16: AI 337, human 293 (3 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
+> 📌 **Live Season Status (1 Jan 2027):** GW18 is complete. **GW18 was not locked**: the account kept its GW17 team. **AI vs human, GW11 to GW18: AI 459, human 421 (4 weeks each).** Every result is reported below, including the misses. This is an experiment, not betting or FPL advice.
 
 ---
 
@@ -91,7 +91,7 @@ The system operates as an end-to-end modular pipeline. Each module in [`src/`](s
 
 ---
 
-## 📈 Live Season Record (up to GW16)
+## 📈 Live Season Record (up to GW18)
 
 A locked decision is written to disk *before* the gameweek deadline and is never edited afterwards. Weeks without a lock are listed too, with the reason. Predicted points are the starting XI plus the captain's double.
 
@@ -110,6 +110,8 @@ A locked decision is written to disk *before* the gameweek deadline and is never
 | **GW14** | V1 lock / **V3 played** | ✅ Locked & reviewed | 58.88 (V1) · 64.75 (V3) | 44 (V1) · **46** (V3, played) | **V1 lock:** no transfer, captain Groß, VC De Cuyper. The suggested Tavernier → Barnes was a 0.18-point near-tie with selling Rogers instead, which led to the close-call check and V3. **The account played V3's pre-deadline shadow pick instead:** Barcola → Barnes, captain Barnes, VC Groß. Not a clean V1 week; both picks are scored on the same results. The human team scored 48. |
 | **GW15** | — | Not locked | — | 36 | The deadline passed before the lock was confirmed. V1 suggested Van Hecke → Saliba, who had played 1 of the last 14 matches; the owner rejected it. The account kept its GW14 team: no transfer, captain Barnes (3). Rogers scored 10 on the bench. The human team scored 45. |
 | **GW16** | — | Not locked | — | **99** | The weekly routine wasn't run, so there is no AI decision. The account kept the same team: captain Barnes scored 18 (36 doubled), De Cuyper 14, Haaland 13. The human team scored 69. |
+| **GW17** | V1 lock / **simulator's XI played** | ✅ Locked & reviewed | 67.11 (V1) · 64.62 (V3) | 63 (V1) · 63 (V3) · **48** (played) | Evanilson → Calvert-Lewin, Van Hecke → Hume, and the owner's choice Davis → Silva (3 free transfers). **The account played the Monte Carlo simulator's XI** with captain Calvert-Lewin (2) instead of V1's lock with captain Haaland (12), which cost 15 points. Not a clean V1 week. The human team scored 76. |
+| **GW18** | — | Not locked | — | **74** | Midweek round. The weekly routine wasn't run, so there is no AI decision. The account kept its GW17 team: captain Calvert-Lewin scored 6 (12 doubled), Rogers 16, Barnes 15. The human team scored 52. |
 
 ### 🆚 AI vs Human
 
@@ -123,11 +125,13 @@ Counted from GW11, when weekly locking began. GW14 counts the account's score, w
 | 14 | 46 | 48 | Human +2 |
 | 15 | 36 | 45 | Human +9 |
 | 16 | 99 | 69 | AI +30 |
-| **Total** | **337** | **293** | **AI +44** |
+| 17 | 48 | 76 | Human +28 |
+| 18 | 74 | 52 | AI +22 |
+| **Total** | **459** | **421** | **AI +38** |
 
 All scores are after transfer hits. The human GW11 score was first recorded as 44 and corrected to 46 on 13 Dec, after a check against the FPL API.
 
-The AI account was created in GW4. From GW4 to GW16, including weeks without a lock, it has 730 points to the human team's 652. GW14 to GW16 were not clean V1 weeks: GW14 played V3's pick, and GW15 and GW16 had no lock.
+The AI account was created in GW4. From GW4 to GW18, including weeks without a lock, it has 852 points to the human team's 780. GW14 to GW18 were not clean V1 weeks: GW14 played V3's pick, GW17 played the simulator's XI, and GW15, GW16 and GW18 had no lock.
 
 Records the experiment needs to keep are copied to [`data/records/`](data/records).
 

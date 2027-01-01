@@ -1,0 +1,16 @@
+gameweek,source,recorded_at_utc,player_id,web_name,team_name,position,predicted_xPts,squad_role,bench_order,is_captain,is_vice_captain,active_chip,hits
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,110,Rushworth,Coventry City,GK,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,115,De Cuyper,Brighton,DEF,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,566,Silva,Bournemouth,DEF,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,534,Hume,Sunderland,DEF,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,40,Rogers,Chelsea,MID,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,124,Groß,Brighton,MID,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,480,Gibbs-White,Nott'm Forest,MID,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,453,Barnes,Newcastle,MID,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,249,Barry,Everton,FWD,,starting,0,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,346,Calvert-Lewin,Leeds,FWD,,starting,0,True,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,411,Haaland,Man City,FWD,,starting,0,False,True,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,109,Verbruggen,Brighton,GK,,bench,1,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,533,Mukiele,Sunderland,DEF,,bench,2,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,68,Tavernier,Bournemouth,MID,,bench,3,False,False,,0
+18,FPL picks (account as played),2027-01-01T07:03:57.179654+00:00,34,Pau,Aston Villa,DEF,,bench,4,False,False,,0
